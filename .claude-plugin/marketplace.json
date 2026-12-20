@@ -1,0 +1,13 @@
+{
+  "name": "reviewers",
+  "owner": {
+    "name": "reviewers"
+  },
+  "plugins": [
+    {
+      "name": "reviewers",
+      "source": "./",
+      "description": "council-review and alien-review, with the principles they judge against."
+    }
+  ]
+}

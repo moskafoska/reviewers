@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Each skill's principles.md is the base's
+        run: bash scripts/sync-principles --check
+
+      # Ubuntu restricts unprivileged user namespaces through AppArmor; the profile lets bubblewrap
+      # alone make them, as Ubuntu's own bwrap profile does.
+      - name: Install bubblewrap for the alien review's sandbox, and let it make user namespaces
+        run: |
+          sudo apt-get install --no-install-recommends -y bubblewrap
+          printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n}\n' \
+            | sudo tee /etc/apparmor.d/bwrap-alien-review >/dev/null
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap-alien-review
+
+      - name: Run the scripts' tests; the sandbox's fail, never skip, without bubblewrap
+        run: python3 -I -m unittest discover -s tests -p 'test_*.py' -v
