@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# alien-review <plan|build> <find|rule|last> <astra|gemini|fable> <sha> --base <sha> --out <dir> ...
+# alien-review --check <last say>
+# One pass of the alien review in its sandbox, or a check of a review's records (../SKILL.md).
+# Runs on bash and python3; a pass needs Linux and bubblewrap, the check runs anywhere.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export AGY_CLI_DISABLE_AUTO_UPDATE=true DISABLE_AUTOUPDATER=1
+if [ "${1:-}" = --check ]; then
+  shift
+  exec python3 -I "$here/alien_review/check.py" "$@"
+fi
+exec python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from alien_review import run; sys.exit(run.main(sys.argv[2:]))' "$here" "$@"

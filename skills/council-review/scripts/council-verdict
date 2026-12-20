@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# council-verdict <council folder>: prints the council's 5-cell verdict vector (../SKILL.md).
+set -euo pipefail
+exec python3 -I "$(cd "$(dirname "$0")" && pwd)/verdict.py" "$@"

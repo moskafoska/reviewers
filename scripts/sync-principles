@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# sync-principles [--check]: copies principles.md into each skill, so a skill installed on its
+# own still carries its base. With --check, it changes nothing and fails where a copy differs.
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+for skill in council-review alien-review; do
+  copy="$root/skills/$skill/principles.md"
+  if [ "${1:-}" = --check ]; then
+    cmp "$root/principles.md" "$copy" || { echo "run: bash scripts/sync-principles"; exit 1; }
+  else
+    cp "$root/principles.md" "$copy"
+  fi
+done
