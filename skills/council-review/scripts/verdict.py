@@ -4,13 +4,16 @@ Reads one directory of `*-ruling.md` and `*-review.md` files for a
 council run and prints the deterministic 5-cell verdict vector in value order:
 `[effective, secure, human-first, minimal, efficient]`, where each cell is:
   0 = reviewed and clear (no upheld items)
-  1 = caveat (upheld item with S*L*D < 27, not a blocker, not removes-only)
-  2 = fix required (blocker: S == 5 and L >= 2; or fixed: S*L*D >= 27; or removes/simplifies only)
+  1 = caveat (upheld item with S*L*D < 27, not a blocker)
+  2 = fix required (blocker: S == 5 and L >= 2; or fixed: S*L*D >= 27)
+
+A ruling that marks a fix as removing or simplifying only states `removes_only refs=<n>`, the
+count of references to what is removed. It is held to that form and changes no cell.
 
 Refuses (exit 1) if any of the 5 grounds was not reviewed, if any ruling/review file contains
 neither a recognised ruling item nor an explicit `No findings.` line, if an upheld item lacks
-valid S/L/D scores (integers 1..5), or if a line starts as a ruling item and is not one in form:
-a finding is never skipped for how it is written.
+valid S/L/D scores (integers 1..5), if a `removes_only` lacks its `refs=<n>`, or if a line starts
+as a ruling item and is not one in form: a finding is never skipped for how it is written.
 
 A council's folder (`score_dir`) is held to more: the three sliced grounds cover the same slices,
 `1..n` with none missing, and a ruling rules every item its review raised. Told the change by a
@@ -35,8 +38,10 @@ ITEM_RE = re.compile(
     re.IGNORECASE,
 )
 GROUND_HDR = re.compile(r"^\s*(?:#+\s*)?(?:ground|value)\s*:\s*([a-z-]+)\s*$", re.IGNORECASE)
-SLD_RE = re.compile(r"^(?:\s*[-–—|]\s*)?\s*S=([1-5])\s+L=([1-5])\s+D=([1-5])\b(?:\s+(removes_only)\b)?", re.I)
-EXTRA_SCORE = re.compile(r"\b(?:[SLD]\s*[=:]|removes_only\b)", re.I)
+SLD_RE = re.compile(r"^(?:\s*[-–—|]\s*)?\s*S=([1-5])\s+L=([1-5])\s+D=([1-5])\b(?:\s+(removes_only)\s+refs=(0|[1-9][0-9]*)\b)?", re.I)
+EXTRA_SCORE = re.compile(r"\b(?:[SLD]\s*[=:]|removes_only\b|refs\s*[=:])", re.I)
+# The marker straight after the scores, where its count belongs.
+MARKER = re.compile(r"\s+removes_only\b", re.I)
 # A list item that opens with an item's id: a ruling item, whatever follows.
 ITEM_START = re.compile(r"^\s*[-*]\s*(?:\*\*)?[ESHMF](?:[0-9]+\.)?[0-9]+\b", re.IGNORECASE)
 # An item as a review raises it (`### E1. [severity: ...] ...`).
@@ -53,9 +58,9 @@ class VerdictError(Exception):
     """Rulings are incomplete or malformed and cannot be scored."""
 
 
-def item_cell(s, l, d, removes_only):
-    """Rate one upheld finding: 2 (blocker, >=27, or removes/simplifies only), else 1 (caveat)."""
-    if (s == 5 and l >= 2) or (s * l * d >= 27) or removes_only:
+def item_cell(s, l, d):
+    """Rate one upheld finding: 2 (blocker, or >=27), else 1 (caveat)."""
+    if (s == 5 and l >= 2) or (s * l * d >= 27):
         return 2
     return 1
 
@@ -106,11 +111,14 @@ def parse_text(text, path="<input>"):
         reviewed.add(ground)
         if status != "UPHELD":
             continue
-        sld = SLD_RE.match(rest.strip().removeprefix("**"))
-        if not sld or EXTRA_SCORE.search(rest.strip().removeprefix("**")[sld.end():]):
+        scores = rest.strip().removeprefix("**")
+        sld = SLD_RE.match(scores)
+        if sld and not sld[4] and MARKER.match(scores, sld.end()):
+            raise VerdictError(f"{path}:{lineno}: UPHELD item {item_id}: removes_only without refs=<n>")
+        if not sld or EXTRA_SCORE.search(scores[sld.end():]):
             raise VerdictError(f"{path}:{lineno}: UPHELD item {item_id} missing valid S/L/D scores (1-5)")
         s, l, d = int(sld.group(1)), int(sld.group(2)), int(sld.group(3))
-        cell = item_cell(s, l, d, bool(sld[4]))
+        cell = item_cell(s, l, d)
         if cell > cells[ground]:
             cells[ground] = cell
     if not reviewed:

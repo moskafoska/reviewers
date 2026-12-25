@@ -27,20 +27,20 @@ class CouncilVerdictTest(unittest.TestCase):
 
     def test_caveat_blocker_and_removes_only_fixtures(self):
         self.write_all_clear()
-        # Caveat: S=2 L=2 D=2 => 8 (<27, not blocker, not removes_only) -> 1
+        # Caveat: S=2 L=2 D=2 => 8 (<27, not blocker) -> 1
         self.write("effective-ruling.md", "Ground: effective\n- E1: UPHELD S=2 L=2 D=2 minor edge note\n")
         # Blocker: S=5 L=2 D=1 => 10, but S=5 & L>=2 is a blocker -> 2
         self.write("secure-ruling.md", "Ground: secure\n- S1: UPHELD S=5 L=2 D=1 auth bypass\n")
-        # Below 27 but removes_only (e.g. dead code deletion) -> 2
-        self.write("minimal-ruling.md", "Ground: minimal\n- M1: UPHELD S=1 L=1 D=1 removes_only dead helper\n")
+        # A removal with no reference: scored by its S*L*D -> 1
+        self.write("minimal-ruling.md", "Ground: minimal\n- M1: UPHELD S=1 L=1 D=1 removes_only refs=0 dead helper\n")
         # Dismissed item leaves cell at 0
         self.write("human-first-ruling.md", "Ground: human-first\n- H1: DISMISSED style preference\n")
 
         first = verdict.score_files(verdict.collect_paths([self.dir]))
         second = verdict.score_files(verdict.collect_paths([self.dir]))
-        self.assertEqual([1, 2, 0, 2, 0], first)
+        self.assertEqual([1, 2, 0, 1, 0], first)
         self.assertEqual(first, second)
-        self.assertEqual("[1,2,0,2,0]", verdict.format_verdict(first))
+        self.assertEqual("[1,2,0,1,0]", verdict.format_verdict(first))
 
     def test_missing_ground_is_refused(self):
         for g in verdict.GROUNDS[:-1]:  # omit 'efficient'
@@ -136,9 +136,42 @@ class CouncilVerdictTest(unittest.TestCase):
         with self.assertRaises(verdict.VerdictError):
             verdict.score_dir(self.dir)
 
-    def test_only_the_explicit_removal_marker_changes_the_score(self):
+    def test_a_reason_that_says_removes_is_not_the_marker(self):
         _, cells = verdict.parse_text("- E1: UPHELD S=1 L=1 D=1 — only removes a symptom", "effective-ruling.md")
         self.assertEqual(1, cells["effective"])
+
+    def cell(self, line, name="minimal-ruling.md"):
+        return verdict.parse_text(line, name)[1][verdict.infer_ground_from_name(name)]
+
+    def test_a_removal_is_scored_by_its_sld_whatever_its_refs(self):
+        self.assertEqual(1, self.cell("- M1: UPHELD S=1 L=1 D=1 removes_only refs=0 blank line"))
+        self.assertEqual(1, self.cell("- M1: UPHELD S=2 L=3 D=4 removes_only refs=3 inline wrapper"))
+        self.assertEqual(2, self.cell("- M1: UPHELD S=3 L=3 D=3 removes_only refs=0 dead branch"))
+        self.assertEqual(2, self.cell("- M1: UPHELD S=3 L=3 D=3 removes_only refs=12 dead branch"))
+        self.assertEqual(2, self.cell("- M1: UPHELD S=5 L=2 D=1 removes_only refs=0 dead check"))
+
+    def test_the_template_form_and_capitals_carry_the_count(self):
+        self.assertEqual(1, self.cell("- **M1 — UPHELD** — S=1 L=1 D=1 removes_only refs=0 — blank line — `a.py:12`"))
+        self.assertEqual(1, self.cell("- M1: UPHELD S=1 L=1 D=1 REMOVES_ONLY REFS=0 blank line"))
+
+    def test_a_removal_without_its_count_is_refused(self):
+        for tail in ("removes_only dead helper", "removes_only — dead helper", "removes_only"):
+            with self.assertRaisesRegex(verdict.VerdictError, r"minimal-ruling\.md:1: .*M1.*removes_only without refs=<n>"):
+                self.cell(f"- M1: UPHELD S=1 L=1 D=1 {tail}")
+
+    def test_a_count_out_of_form_or_out_of_place_is_refused(self):
+        for tail in (
+            "removes_only refs=-1 x", "removes_only refs=03 x", "removes_only refs=x", "removes_only refs= x",
+            "refs=0 no marker", "removes_only refs=0 — callers, refs=2 more", "— not removes_only, it adds a line",
+        ):
+            with self.assertRaises(verdict.VerdictError, msg=tail):
+                self.cell(f"- M1: UPHELD S=1 L=1 D=1 {tail}")
+
+    def test_a_dismissed_reason_may_name_the_marker(self):
+        self.assertEqual(0, self.cell("- M1: DISMISSED it adds a line, so it is not removes_only, refs=2"))
+
+    def test_a_light_ruling_carries_the_count_too(self):
+        self.assertEqual(1, verdict.parse_text("- M1: UPHELD S=1 L=1 D=1 removes_only refs=0 x", "light-ruling.md")[1]["minimal"])
 
     def test_sparse_and_noncanonical_slice_names_are_refused(self):
         with self.assertRaises(verdict.VerdictError):

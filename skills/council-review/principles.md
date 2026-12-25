@@ -85,9 +85,9 @@ Do not work around it, and do not deliver part of the work as if it were all of 
   principles, a skill or a reviewer's brief is judged by the copies it did not write.
 - **A verdict is proven, not typed.** Every upheld finding carries S (severity), L (likelihood)
   and D (detection), each 1 to 5. A **blocker** is S 5 and L 2 or more. **Fixed** is S x L x D of
-  27 or more, or a fix that only removes or simplifies. Anything else is a **caveat**: recorded,
-  never a reason to send work back. The verdict is computed from those rulings: a council cell
-  is 0 (clear), 1 (a caveat, recorded in the PR body) or 2 (to fix).
+  27 or more. Anything else is a **caveat**: recorded, never a reason to send work back. The
+  verdict is computed from those rulings: a council cell is 0 (clear), 1 (a caveat, recorded in
+  the PR body) or 2 (to fix).
 - **Records are kept**, with the commit they reviewed, outside the checkout under review. A record
   already published never changes; a correction is a new record.
 - **A review gives a verdict, not a process.** When to review, how often, and what follows a
