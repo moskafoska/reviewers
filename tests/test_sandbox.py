@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(HERE, "..", "skills", "alien-review", "scripts")
 SCRIPT = os.path.join(SCRIPTS, "alien-review")
 sys.path.insert(0, SCRIPTS)
-from alien_review import lineup, records, run  # noqa: E402
+from alien_review import lineup, merge, records, run  # noqa: E402
 
 # The stand-in reviewer. It reads its request, probes the sandbox, asks the upstream through the
 # bridge, and answers as a reviewer would, ending with the request's nonce.
@@ -193,7 +193,10 @@ class SandboxTest(unittest.TestCase):
             if pass_ == "find":
                 files[name] = f"## Findings\n### {lineup.REVIEWERS[reviewer].letter}1. A finding\n- Fix: x\n"
             elif pass_ == "rule":
-                files[records.beside(name, "findings.md")] = "## Findings\n\n### N1. A finding\n- Fix: x\n"
+                finds = [self.record(f"{step}-{kind}.md", author) for kind in lineup.LINEUPS[author].needs("rule")]
+                text, mapping = merge.build({os.path.basename(f): records.read(f) for f in finds})
+                files[records.beside(name, "findings.md")] = text
+                files[records.beside(name, "map.json")] = json.dumps(mapping)
         for file, text in files.items():
             with open(os.path.join(self.root, file), "w") as f:
                 f.write(text)
