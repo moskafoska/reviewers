@@ -62,9 +62,9 @@ own description. With none, the PR body is the ticket, and the report says so.
 ## The verdict rule
 
 Each finding is scored S (severity), L (likelihood) and D (detection), 1 to 5; the score is
-S x L x D. An upheld finding is a **blocker** (S 5 and L 2 or more), **fixed** (score 27 or more,
-or its fix only removes or simplifies) or a **caveat** (listed under "Known caveats" in the PR
-body, never a reason to send work back). The verdict follows the findings as they finally stand:
+S x L x D. An upheld finding is a **blocker** (S 5 and L 2 or more), **fixed** (score 27 or more)
+or a **caveat** (listed under "Known caveats" in the PR body, never a reason to send work back).
+The verdict follows the findings as they finally stand:
 
 - in `plan` mode, a blocker or fixed finding standing is `GOTO PLAN-1`, else `GOTO PLAN-3`;
 - in `build` mode, it is `GOTO BUILD-1` for a defect of the work, `GOTO PLAN-1` for a defect of the

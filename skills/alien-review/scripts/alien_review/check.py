@@ -130,6 +130,8 @@ def check_scores(r, flags):
         flags.append(f"{r.ident}: a blocker needs S5 and L2 or more")
     if r.disposition == "caveat" and score >= 27:
         flags.append(f"{r.ident}: 27 or more is fixed, not a caveat ({score})")
+    if r.disposition == "fixed" and score < 27:
+        flags.append(f"{r.ident}: under 27 is a caveat, not fixed ({score})")
 
 
 def check(last_say):

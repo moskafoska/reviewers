@@ -14,8 +14,7 @@ Run nothing. Change nothing and write no file: your answer is your only output.
 Re-score each finding you uphold from the work itself, 1 to 5: **S** severity (1 cosmetic,
 3 rework, 5 irreversible), **L** likelihood (1 unusual, 3 plausible, 5 certain), **D** detection
 (1 caught at once, 3 later, 5 silent). The score is S × L × D. A **blocker**: S 5 and L 2 or more.
-**Fixed**: 27 or more, or a fix that only removes or simplifies. Otherwise a **caveat**, which
-needs no solution.
+**Fixed**: 27 or more. Otherwise a **caveat**, which needs no solution.
 
 ## Your answer
 

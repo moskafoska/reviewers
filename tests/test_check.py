@@ -220,6 +220,15 @@ class CheckTest(unittest.TestCase):
         fable = FABLE.replace("S1 L1 D1 = 1, caveat", "S3 L3 D3 = 27, caveat")
         self.assertFlag(self.records(fable=fable), "A2: 27 or more is fixed")
 
+    def test_a_fixed_finding_scored_under_27_is_flagged(self):
+        fable = FABLE.replace("S1 L1 D1 = 1, caveat", "S2 L3 D4 = 24, fixed")
+        self.assertFlag(self.records(fable=fable), "A2: under 27 is a caveat, not fixed (24)")
+
+    def test_fixed_at_27_and_a_blocker_under_27_are_not_flagged_as_under_27(self):
+        for scores in ("S3 L3 D3 = 27, fixed", "S5 L2 D1 = 10, blocker"):
+            flags = self.records(fable=FABLE.replace("S1 L1 D1 = 1, caveat", scores))
+            self.assertFalse(any("under 27" in f for f in flags), flags)
+
     def test_a_score_that_is_not_the_product_is_flagged(self):
         fable = FABLE.replace("S1 L1 D1 = 1, caveat", "S1 L1 D2 = 1, caveat")
         self.assertFlag(self.records(fable=fable), "A2: 1 is not 1 x 1 x 2")

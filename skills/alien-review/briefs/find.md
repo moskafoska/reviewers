@@ -37,8 +37,8 @@ Each 1 to 5. **S**, severity: 1 cosmetic, 3 rework, recoverable, 5 irreversible 
 the owner's data lost, a security boundary crossed). **L**, likelihood: 1 needs an unusual sequence
 of events, 3 plausible in normal use, 5 certain, every run; give the concrete sequence behind it.
 **D**, detection: 1 caught at once (a stop, a read-back, the owner watching), 3 caught later,
-5 silent. The score is S × L × D. A **blocker**: S 5 and L 2 or more. **Fixed**: 27 or more, or a
-fix that only removes or simplifies. Otherwise a **caveat**.
+5 silent. The score is S × L × D. A **blocker**: S 5 and L 2 or more. **Fixed**: 27 or more.
+Otherwise a **caveat**.
 
 ## Your answer
 
