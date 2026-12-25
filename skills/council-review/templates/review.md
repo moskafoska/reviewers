@@ -12,3 +12,5 @@
 - Evidence: <code path, input, or command>
 
 ### <Id>2. ...
+
+<!-- A line that is not a finding must not start with an id: write "the earlier E3", not "- E3 ...". -->

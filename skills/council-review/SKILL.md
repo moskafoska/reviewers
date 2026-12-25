@@ -26,7 +26,8 @@ A closed result, for one commit:
   rulings and written to `<council>/verdict.txt` with the commit reviewed.
 - **The outcome**: `PASS` when every cell is `0` or `1`, `FIX` when any cell is `2`.
 - **The rulings**, posted as PR comments as each is ruled, and kept in `<council>`.
-- **The caveats**, for the PR body under "Known caveats".
+- **The caveats**, for the PR body under "Known caveats", and the tidy-ups, listed apart from
+  them.
 
 It says nothing of what happens next. Whether a `PASS` opens the PR, and how many times a `FIX`
 is tried, is the caller's to decide.
@@ -112,7 +113,8 @@ the tier, effort (`medium` default, `high` where the plan asks), commit SHA, and
   test. It verifies each ruling and inspects the full delta: substitute the commit that council
   reviewed for the diff base throughout, the commit list and slice count included, and compare
   the fixes to its rulings before reviewing the delta. Any unrelated edit, security-boundary
-  change, or unclear impact makes it Full.
+  change, or unclear impact makes it Full. A Focused council reads only the fixes, so it cannot
+  find what the council before it missed; only a Full council on the whole change can.
 
 When unsure, it is Full. All tiers use the exact same 5-cell pass threshold.
 
@@ -259,7 +261,16 @@ Score +1 for a right call, -1 for a wrong one.
 Each item: UPHELD or DISMISSED, one line of reason, file:line.
 For every UPHELD item, rate S (severity), L (likelihood), and D (detection) from 1 to 5.
 D=1 means immediately visible, D=5 a silent failure. Use the exact template
-(e.g., `S=3 L=3 D=3`), and append `removes_only` when the fix only removes or simplifies code.
+(e.g., `S=3 L=3 D=3`).
+Where the fix only removes or simplifies code and leaves what the program does unchanged, append
+`removes_only refs=<n>`: n counts every place outside the removed lines that names or calls what
+is removed (a caller, an import, a test, a configuration entry, a document, a name looked up as
+a string). Search for them; where nothing named is removed, n is 0. Above 0, name the places in
+the reason. A fix that removes a condition, a validation, a check or a guard changes what the
+program does: it never carries the marker.
+The scorer reads the marker by its form and refuses it anywhere else. So write it bare, straight
+after the scores, with no bracket, dash or backtick around it, and keep the words `removes_only`
+and `refs` out of the reason: say "callers" or "references" there.
 Write <council>/<file>-ruling.md in the shape of <skill path>/templates/ruling.md.
 ```
 
@@ -288,11 +299,16 @@ own copy, with `<skill dir>` the skill's folder relative to the repo's root:
 git show "<main sha>:<skill dir>/scripts/verdict.py" | python3 -I - "<council>"
 ```
 
-Each cell is `0` (clear), `1` (caveat: `S*L*D < 27`, not a blocker, not `removes_only`, recorded
-in the PR body, advances without rebuild), or `2` (blocker `S=5, L>=2`, `S*L*D >= 27`, or
-`removes_only`: must be fixed). Record it in `<council>/verdict.txt`, the vector on the first line
-and `commit <full sha>`, the exact commit reviewed, on the second, and for a Focused council
-only, `focused` on a third. The verdict is proven, not typed: the scorer refuses a ground that was
+Each cell is `0` (clear), `1` (caveat: `S*L*D < 27`, not a blocker, recorded in the PR body,
+advances without rebuild), or `2` (blocker `S=5, L>=2`, or `S*L*D >= 27`: must be fixed).
+
+A `removes_only` item is scored like any other; its `refs` changes no cell. A **tidy-up** is a
+cell-1 item marked `removes_only refs=0`: its fix changes no behaviour and nothing refers to what
+it removes.
+
+Record the verdict in `<council>/verdict.txt`, the vector on the first line and
+`commit <full sha>`, the exact commit reviewed, on the second, and for a Focused council only,
+`focused` on a third. The verdict is proven, not typed: the scorer refuses a ground that was
 not reviewed, a ruling that leaves a review's item unruled, an upheld item without scores, and a
 slice one sliced ground covered and another did not. A `REFUSED` names a record that is incomplete or
 malformed: the subagent that wrote it writes it again; you never edit a ruling yourself.
@@ -304,7 +320,8 @@ The outcome is `PASS` only when all 5 cells were reviewed and every cell is `<= 
 Council: <Full|Light|Focused> · commit <full sha>
 Verdict: [e,s,h,m,f] · <PASS|FIX>
 To fix: <id> <file:line> <one line>, per cell-2 item, or "none"
-Known caveats: <id> <file:line> <one line>, per cell-1 item, or "none"
+Known caveats: <id> <file:line> <one line>, per cell-1 item that is not a tidy-up, or "none"; a removal shows its refs
+Tidy-ups: <id> <file:line> <one line>, per tidy-up, or "none"
 Records: <council>
 ```
 
@@ -333,7 +350,11 @@ If it returns "NOT PROSE", run the full council instead.
 You are the Referee. You hold <council>/light-review.md. Read the diff yourself for every item and rule:
 UPHELD or DISMISSED, one line of reason, file:line.
 Rate every upheld item S=1..5 L=1..5 D=1..5. D=1 is obvious, D=5 is silent.
-Include removes_only only for removal or simplification alone.
+For removal or simplification alone that leaves behaviour unchanged, append removes_only
+refs=<n>, n the places outside the removed lines that name or call what is removed; above 0, name
+them. A removed condition, validation, check or guard never carries it. The scorer reads the
+marker by its form: write it bare, straight after the scores, and keep the words removes_only
+and refs out of the reason.
 Write <council>/light-ruling.md in the shape of <skill path>/templates/ruling.md.
 ```
 
@@ -344,9 +365,8 @@ Write <council>/light-ruling.md in the shape of <skill path>/templates/ruling.md
 When a ticket says the branch must not change, apply nothing: list the upheld items in the PR body.
 
 Otherwise apply every cell-`2` upheld item a conflict did not overrule, on the branch, with a test
-for each fix that changes behaviour (cell-`1` caveats are recorded in the PR body, under "Known
-caveats", without rebuild). If applying them would break a constraint, stop and report it as
-`<principles>` says.
+for each fix that changes behaviour. If applying them would break a constraint, stop and report
+it as `<principles>` says.
 
 **Order.** Commit a clean tree and get the repo's checks green **before** running the council on
 that exact commit SHA. On `PASS`, that commit is the reviewed one. On `FIX`, commit the fixes, get
