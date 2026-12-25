@@ -231,6 +231,17 @@ class CheckTest(unittest.TestCase):
             self.assertFalse(any("under 27" in f for f in flags), flags)
         self.assertFlag(flags, "A2: S5 L2 is a blocker, not fixed")
 
+    def test_the_class_is_judged_on_the_product_not_the_typed_score(self):
+        for typed, said in (("S3 L3 D3 = 9, fixed", "9 is not 3 x 3 x 3"), ("S1 L1 D1 = 27, caveat", "27 is not 1 x 1 x 1")):
+            flags = self.records(fable=FABLE.replace("S1 L1 D1 = 1, caveat", typed))
+            self.assertFlag(flags, f"A2: {said}")
+            self.assertFalse(any("under 27" in f or "27 or more" in f for f in flags), flags)
+
+    def test_a_blocker_classed_caveat_is_told_only_that_it_is_a_blocker(self):
+        flags = self.records(fable=FABLE.replace("S1 L1 D1 = 1, caveat", "S5 L2 D3 = 30, caveat"))
+        self.assertFlag(flags, "A2: S5 L2 is a blocker, not caveat")
+        self.assertFalse(any("27 or more" in f for f in flags), flags)
+
     def test_a_score_that_is_not_the_product_is_flagged(self):
         fable = FABLE.replace("S1 L1 D1 = 1, caveat", "S1 L1 D2 = 1, caveat")
         self.assertFlag(self.records(fable=fable), "A2: 1 is not 1 x 1 x 2")

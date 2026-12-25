@@ -122,18 +122,19 @@ def rulings(lines, flags, where, amending=False, skip_notes=False):
 
 def check_scores(r, flags):
     s, l, d, score = r.scores
-    if score != s * l * d:
+    product = s * l * d
+    if score != product:
         flags.append(f"{r.ident}: {score} is not {s} x {l} x {d}")
     blocker = s == 5 and l >= 2
     if blocker and r.disposition != "blocker":
         flags.append(f"{r.ident}: S5 L{l} is a blocker, not {r.disposition}")
     if r.disposition == "blocker" and not blocker:
         flags.append(f"{r.ident}: a blocker needs S5 and L2 or more")
-    if r.disposition == "caveat" and score >= 27:
-        flags.append(f"{r.ident}: 27 or more is fixed, not a caveat ({score})")
-    # A blocker classed fixed is told above that it is a blocker; it is no caveat.
-    if r.disposition == "fixed" and score < 27 and not blocker:
-        flags.append(f"{r.ident}: under 27 is a caveat, not fixed ({score})")
+    # A blocker classed fixed or caveat is told above that it is a blocker, and only that.
+    if r.disposition == "caveat" and product >= 27 and not blocker:
+        flags.append(f"{r.ident}: 27 or more is fixed, not a caveat ({product})")
+    if r.disposition == "fixed" and product < 27 and not blocker:
+        flags.append(f"{r.ident}: under 27 is a caveat, not fixed ({product})")
 
 
 def check(last_say):
