@@ -26,8 +26,8 @@ A closed result, for one commit:
   rulings and written to `<council>/verdict.txt` with the commit reviewed.
 - **The outcome**: `PASS` when every cell is `0` or `1`, `FIX` when any cell is `2`.
 - **The rulings**, posted as PR comments as each is ruled, and kept in `<council>`.
-- **The caveats**, for the PR body under "Known caveats", with the tidy-ups among them listed
-  apart.
+- **The caveats**, for the PR body under "Known caveats", and the tidy-ups, listed apart from
+  them.
 
 It says nothing of what happens next. Whether a `PASS` opens the PR, and how many times a `FIX`
 is tried, is the caller's to decide.

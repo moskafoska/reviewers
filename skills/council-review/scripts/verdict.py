@@ -13,8 +13,9 @@ changes no cell.
 
 Refuses (exit 1) if any of the 5 grounds was not reviewed, if any ruling/review file contains
 neither a recognised ruling item nor an explicit `No findings.` line, if an upheld item lacks
-valid S/L/D scores (integers 1..5), if a `removes_only` lacks its `refs=<n>`, or if a line starts
-as a ruling item and is not one in form: a finding is never skipped for how it is written.
+valid S/L/D scores (integers 1..5), if a `removes_only` lacks its `refs=<n>` or the count is not
+a whole number, or if a line starts as a ruling item and is not one in form: a finding is never
+skipped for how it is written.
 
 A council's folder (`score_dir`) is held to more: the three sliced grounds cover the same slices,
 `1..n` with none missing, and a ruling rules every item its review raised. Told the change by a
@@ -39,10 +40,10 @@ ITEM_RE = re.compile(
     re.IGNORECASE,
 )
 GROUND_HDR = re.compile(r"^\s*(?:#+\s*)?(?:ground|value)\s*:\s*([a-z-]+)\s*$", re.IGNORECASE)
-SLD_RE = re.compile(r"^(?:\s*[-–—|]\s*)?\s*S=([1-5])\s+L=([1-5])\s+D=([1-5])\b(?P<marker>\s+removes_only\s+refs=(?:0|[1-9][0-9]*)\b)?", re.I)
+SLD_RE = re.compile(r"^(?:\s*[-–—|]\s*)?\s*S=([1-5])\s+L=([1-5])\s+D=([1-5])\b(?P<marker>\s+removes_only\s+refs=(?:0|[1-9][0-9]*)(?=\s|\*\*|$))?", re.I)
 EXTRA_SCORE = re.compile(r"\b(?:[SLD]\s*[=:]|removes_only\b|refs\s*[=:])", re.I)
-# The marker straight after the scores, and the start of a count after it, if there is one.
-MARKER = re.compile(r"\s+removes_only\b(\s+refs\s*[=:])?", re.I)
+# The marker straight after the scores, and whether a count of some form follows it.
+MARKER = re.compile(r"\s+removes_only\b(?P<count>\W*refs\b)?", re.I)
 # A list item that opens with an item's id: a ruling item, whatever follows.
 ITEM_START = re.compile(r"^\s*[-*]\s*(?:\*\*)?[ESHMF](?:[0-9]+\.)?[0-9]+\b", re.IGNORECASE)
 # An item as a review raises it (`### E1. [severity: ...] ...`).
@@ -114,11 +115,13 @@ def parse_text(text, path="<input>"):
             continue
         scores = rest.strip().removeprefix("**")
         sld = SLD_RE.match(scores)
-        # A marker the scores did not take in is malformed. Say how, before the general refusal
-        # below, so the referee who rewrites the line knows what to change.
+        # The marker follows the scores, but not as `removes_only refs=<n>`: its count is missing
+        # or out of form. Say which, before the general refusal below, so the referee who
+        # rewrites the line knows what to change.
         broken = sld and not sld["marker"] and MARKER.match(scores, sld.end())
         if broken:
-            how = "refs=<n> is not a count: a whole number, 0 or more" if broken[1] else "removes_only without refs=<n>"
+            how = ("the count is not in form: write `removes_only refs=<n>`, n a whole number, 0 or more"
+                   if broken["count"] else "removes_only without refs=<n>")
             raise VerdictError(f"{path}:{lineno}: UPHELD item {item_id}: {how}")
         if not sld or EXTRA_SCORE.search(scores[sld.end():]):
             raise VerdictError(f"{path}:{lineno}: UPHELD item {item_id} missing valid S/L/D scores (1-5)")
