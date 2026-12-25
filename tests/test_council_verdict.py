@@ -150,6 +150,12 @@ class CouncilVerdictTest(unittest.TestCase):
         self.assertEqual(2, self.cell("- M1: UPHELD S=3 L=3 D=3 removes_only refs=12 dead branch"))
         self.assertEqual(2, self.cell("- M1: UPHELD S=5 L=2 D=1 removes_only refs=0 dead check"))
 
+    def test_the_threshold_is_27_with_or_without_the_marker(self):
+        # 25 is the highest product under 27 that is not a blocker's; 26 is no product of 1..5.
+        self.assertEqual(1, self.cell("- M1: UPHELD S=1 L=5 D=5 removes_only refs=3 inline wrapper"))
+        self.assertEqual(1, self.cell("- M1: UPHELD S=1 L=5 D=5 a slow path"))
+        self.assertEqual(2, self.cell("- M1: UPHELD S=3 L=3 D=3 a slow path"))
+
     def test_the_template_form_and_capitals_carry_the_count(self):
         self.assertEqual(1, self.cell("- **M1 — UPHELD** — S=1 L=1 D=1 removes_only refs=0 — blank line — `a.py:12`"))
         self.assertEqual(1, self.cell("- M1: UPHELD S=1 L=1 D=1 REMOVES_ONLY REFS=0 blank line"))
@@ -157,6 +163,11 @@ class CouncilVerdictTest(unittest.TestCase):
     def test_a_removal_without_its_count_is_refused(self):
         for tail in ("removes_only dead helper", "removes_only — dead helper", "removes_only"):
             with self.assertRaisesRegex(verdict.VerdictError, r"minimal-ruling\.md:1: .*M1.*removes_only without refs=<n>"):
+                self.cell(f"- M1: UPHELD S=1 L=1 D=1 {tail}")
+
+    def test_a_count_that_is_not_a_number_is_refused_as_that(self):
+        for tail in ("removes_only refs=03 x", "removes_only refs=-1 x", "removes_only refs=5abc", "removes_only refs= x"):
+            with self.assertRaisesRegex(verdict.VerdictError, r"minimal-ruling\.md:1: .*M1.*refs=<n> is not a count", msg=tail):
                 self.cell(f"- M1: UPHELD S=1 L=1 D=1 {tail}")
 
     def test_a_count_out_of_form_or_out_of_place_is_refused(self):

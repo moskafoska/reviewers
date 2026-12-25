@@ -7,8 +7,9 @@ council run and prints the deterministic 5-cell verdict vector in value order:
   1 = caveat (upheld item with S*L*D < 27, not a blocker)
   2 = fix required (blocker: S == 5 and L >= 2; or fixed: S*L*D >= 27)
 
-A ruling that marks a fix as removing or simplifying only states `removes_only refs=<n>`, the
-count of references to what is removed. It is held to that form and changes no cell.
+A ruling that marks a fix as removing or simplifying only, with no change of behaviour, states
+`removes_only refs=<n>`, the count of references to what is removed. It is held to that form and
+changes no cell.
 
 Refuses (exit 1) if any of the 5 grounds was not reviewed, if any ruling/review file contains
 neither a recognised ruling item nor an explicit `No findings.` line, if an upheld item lacks
@@ -38,10 +39,10 @@ ITEM_RE = re.compile(
     re.IGNORECASE,
 )
 GROUND_HDR = re.compile(r"^\s*(?:#+\s*)?(?:ground|value)\s*:\s*([a-z-]+)\s*$", re.IGNORECASE)
-SLD_RE = re.compile(r"^(?:\s*[-–—|]\s*)?\s*S=([1-5])\s+L=([1-5])\s+D=([1-5])\b(?:\s+(removes_only)\s+refs=(0|[1-9][0-9]*)\b)?", re.I)
+SLD_RE = re.compile(r"^(?:\s*[-–—|]\s*)?\s*S=([1-5])\s+L=([1-5])\s+D=([1-5])\b(?P<marker>\s+removes_only\s+refs=(?:0|[1-9][0-9]*)\b)?", re.I)
 EXTRA_SCORE = re.compile(r"\b(?:[SLD]\s*[=:]|removes_only\b|refs\s*[=:])", re.I)
-# The marker straight after the scores, where its count belongs.
-MARKER = re.compile(r"\s+removes_only\b", re.I)
+# The marker straight after the scores, and the start of a count after it, if there is one.
+MARKER = re.compile(r"\s+removes_only\b(\s+refs\s*[=:])?", re.I)
 # A list item that opens with an item's id: a ruling item, whatever follows.
 ITEM_START = re.compile(r"^\s*[-*]\s*(?:\*\*)?[ESHMF](?:[0-9]+\.)?[0-9]+\b", re.IGNORECASE)
 # An item as a review raises it (`### E1. [severity: ...] ...`).
@@ -113,8 +114,12 @@ def parse_text(text, path="<input>"):
             continue
         scores = rest.strip().removeprefix("**")
         sld = SLD_RE.match(scores)
-        if sld and not sld[4] and MARKER.match(scores, sld.end()):
-            raise VerdictError(f"{path}:{lineno}: UPHELD item {item_id}: removes_only without refs=<n>")
+        # A marker the scores did not take in is malformed. Say how, before the general refusal
+        # below, so the referee who rewrites the line knows what to change.
+        broken = sld and not sld["marker"] and MARKER.match(scores, sld.end())
+        if broken:
+            how = "refs=<n> is not a count: a whole number, 0 or more" if broken[1] else "removes_only without refs=<n>"
+            raise VerdictError(f"{path}:{lineno}: UPHELD item {item_id}: {how}")
         if not sld or EXTRA_SCORE.search(scores[sld.end():]):
             raise VerdictError(f"{path}:{lineno}: UPHELD item {item_id} missing valid S/L/D scores (1-5)")
         s, l, d = int(sld.group(1)), int(sld.group(2)), int(sld.group(3))
