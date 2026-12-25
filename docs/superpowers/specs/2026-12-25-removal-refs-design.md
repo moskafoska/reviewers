@@ -8,9 +8,10 @@ Today every upheld finding whose fix only removes or simplifies is "to fix", wha
 A stray blank line then weighs the same as a real defect, and each round of fixes leaves new
 removals behind, so a run of councils does not converge.
 
-What matters about a removal is what still depends on the thing removed. With no reference to
-it, applying the removal cannot break anything, and it needs no further review. With references,
-it is a change like any other, and its S·L·D already says how much it matters.
+What matters about a removal is what still depends on the thing removed, and whether the program
+behaves the same without it. With no reference and no change of behaviour, it is cheap to apply
+and no reason to send work back. Otherwise it is a change like any other, and its S·L·D already
+says how much it matters.
 
 ## The rule
 
