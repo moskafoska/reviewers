@@ -265,7 +265,9 @@ D=1 means immediately visible, D=5 a silent failure. Use the exact template
 Where the fix only removes or simplifies code, append `removes_only refs=<n>`: n counts every
 place outside the removed lines that names or calls what is removed (a caller, an import, a
 test, a configuration entry, a document, a name looked up as a string). Search for them; where
-nothing named is removed, n is 0. Above 0, name the places in the reason.
+nothing named is removed, n is 0. Above 0, name the places in the reason. Write the marker bare,
+straight after the scores, with no bracket, dash or backtick around it, and keep the words
+`removes_only` and `refs` out of the reason: say "callers" or "references" there.
 Write <council>/<file>-ruling.md in the shape of <skill path>/templates/ruling.md.
 ```
 
@@ -342,7 +344,8 @@ You are the Referee. You hold <council>/light-review.md. Read the diff yourself 
 UPHELD or DISMISSED, one line of reason, file:line.
 Rate every upheld item S=1..5 L=1..5 D=1..5. D=1 is obvious, D=5 is silent.
 For removal or simplification alone, append removes_only refs=<n>, n the places outside the
-removed lines that name or call what is removed; above 0, name them.
+removed lines that name or call what is removed; above 0, name them. Write it bare, straight
+after the scores, and keep the words removes_only and refs out of the reason.
 Write <council>/light-ruling.md in the shape of <skill path>/templates/ruling.md.
 ```
 

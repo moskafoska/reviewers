@@ -167,6 +167,14 @@ class CouncilVerdictTest(unittest.TestCase):
             with self.assertRaises(verdict.VerdictError, msg=tail):
                 self.cell(f"- M1: UPHELD S=1 L=1 D=1 {tail}")
 
+    def test_the_marker_is_written_bare_straight_after_the_scores(self):
+        for tail in (
+            "[removes_only refs=0] x", "(removes_only refs=0) x", "`removes_only refs=0` x",
+            "**removes_only refs=0** x", "— removes_only refs=0 — x", "removes_only refs=0 — see refs: tests",
+        ):
+            with self.assertRaises(verdict.VerdictError, msg=tail):
+                self.cell(f"- M1: UPHELD S=1 L=1 D=1 {tail}")
+
     def test_a_dismissed_reason_may_name_the_marker(self):
         self.assertEqual(0, self.cell("- M1: DISMISSED it adds a line, so it is not removes_only, refs=2"))
 
