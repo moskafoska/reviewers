@@ -269,7 +269,8 @@ for a retry of the rule pass).
 `--check` runs anywhere, and still has to pass. The records keep the runner's names
 (`BUILD-5-astra-find.md`, `BUILD-5-gemini-rule.md`), in one folder, and each has its request beside it
 (`BUILD-5-astra-find-request.md`), starting with the header the runner would write. The last say's,
-for `--author anthropic`; the other passes' have no `list:` or `rule:`, except the rule pass's `list:`:
+for `--author anthropic`; the other passes' have no `list:` or `rule:`, except the rule pass's `list:`.
+All four name one `commit:` and `base:`, but for a plan's last say, whose commit is the amended one:
 
 ```
 <!-- alien-review

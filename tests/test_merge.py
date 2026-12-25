@@ -43,9 +43,10 @@ NONE = "# Alien review: x, finder: Gemini\n\n## Findings\nNone.\n\n## Not checke
 NAMES = ["BUILD-5-astra-find.md", "BUILD-5-gemini-find.md"]
 
 
-def header(name, author="anthropic", policy="1"):
+def header(name, author="anthropic", policy="1", commit="a" * 40, base="b" * 40):
     step, reviewer, pass_ = re.match(r"(\w+-\d)-(\w+)-(\w+)", name).groups()
-    return f"<!-- alien-review\npolicy: {policy}\nauthor: {author}\nstep: {step}\npass: {pass_}\nreviewer: {reviewer}\n-->\n"
+    return f"<!-- alien-review\npolicy: {policy}\nauthor: {author}\nstep: {step}\npass: {pass_}\nreviewer: {reviewer}\n" \
+           f"commit: {commit}\nbase: {base}\n-->\n"
 
 
 class MergeTest(unittest.TestCase):
@@ -70,6 +71,10 @@ class MergeTest(unittest.TestCase):
         self.assertIn("docs/A1.md:10", text)  # a path is evidence, not an id
         self.assertIsNone(re.search(r"(?<![\w/])[AG][0-9]", text))
 
+    def test_quoted_code_keeps_its_own_names(self):
+        text, _ = self.build(astra=ASTRA.replace("## nor this\n", "## nor this\nA1 --> A2\n"))
+        self.assertIn("A1 --> A2\n```", text)
+
     def test_the_order_is_shuffled(self):
         many = "## Findings\n" + "".join(f"### A{n}. t\n- Issue: i\n" for n in range(1, 30))
         orders = {tuple(v["id"] for v in self.build(astra=many)[1]["ids"].values()) for _ in range(5)}
@@ -81,6 +86,8 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(mapping["records"], NAMES)
         text, mapping = self.build(astra=NONE, gemini=NONE)
         self.assertEqual((merge.listed(text), mapping["ids"]), ([], {}))
+        for none in ("none", "No findings.", "- None: the change does what it says."):
+            self.assertEqual(len(self.build(astra=NONE.replace("None.", none))[1]["ids"]), 1, none)
 
     def test_a_record_that_cannot_all_be_read_is_refused(self):
         for bad, said in (
@@ -92,6 +99,13 @@ class MergeTest(unittest.TestCase):
             (ASTRA.replace("### A2. ", "# A2 "), "A2 A typo"),
             (ASTRA.replace("### A2. ", "## **A2.** "), "A2"),
             (ASTRA.replace("### A2. ", " ### A2. "), "A2. A typo"),
+            (ASTRA.replace("### A2. ", "## Finding A2: "), "Finding A2: A typo"),
+            (ASTRA.replace("- Fix: keep it\n", "- Fix: keep it\n## Evidence\nmore\n"), "Evidence"),
+            (ASTRA.replace("## Not checked\n", "## Not checked\n### A3. Late\n## Evidence\nmore\n"), "Evidence"),
+            (ASTRA.replace("## Not checked\n", "## Not checked\n## Finding A3: late\n"), "Finding A3"),
+            (NONE.replace("None.", "**1. It drops a file**\nEvery run."), "It drops a file"),
+            (NONE.replace("None.\n", ""), "None."),
+            (ASTRA.replace("## Findings\n", "## Findings\n**1. It drops a file**\n"), "It drops a file"),
             (ASTRA.replace("and AC2\n", "and AC2\n- **A3.** a second finding, as a bullet\n"), "A3"),
             (ASTRA.replace("## Not checked\n", "## Not checked\n- **A3.** a finding here\n"), "A3"),
             (ASTRA.replace("## Findings\n", ""), "## Findings"),
@@ -169,6 +183,13 @@ class MergeCommandTest(unittest.TestCase):
         self.assertEqual(merge.main([*self.paths, "--author", "anthropic"]), 2)
         os.remove(os.path.join(self.dir, "BUILD-5-astra-find-request.md"))
         self.assertEqual(merge.main([*self.paths, "--author", "anthropic"]), 2)
+        self.assertFalse([n for n in os.listdir(self.dir) if "rule" in n])
+
+    def test_it_refuses_records_of_two_commits_or_bases_or_of_none(self):
+        for other in (header(NAMES[1], commit="c" * 40), header(NAMES[1], base="c" * 40),
+                      header(NAMES[1]).replace(f"commit: {'a' * 40}\n", "")):
+            self.write("BUILD-5-gemini-find-request.md", other)
+            self.assertEqual(merge.main([*self.paths, "--author", "anthropic"]), 2, other)
         self.assertFalse([n for n in os.listdir(self.dir) if "rule" in n])
 
 

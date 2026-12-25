@@ -4,7 +4,7 @@ Two finders, each blind to the other, reviewed the work, and a referee has ruled
 You have the last say, on blockers only. The records this request names hold the findings, merged in
 no order into one list (`list:`), and the rulings (`rule:`). The list does not say who found what:
 do not guess, and judge each finding on its evidence alone. At `PLAN-2`, the amendment's diff shows
-the referee's solutions as the coordinator applied them to the commit you now read, and your verdict
+the referee's solutions as the plan's author applied them to the commit you now read, and your verdict
 names that commit.
 
 Your working directory holds `pr.diff`, `tree/` (the export at the commit), and those records.

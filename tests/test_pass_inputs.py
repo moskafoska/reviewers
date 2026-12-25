@@ -52,11 +52,11 @@ class PassInputsTest(unittest.TestCase):
             f.write(text)
         return path
 
-    def finder(self, reviewer, step="BUILD-5", author="anthropic", retry=""):
+    def finder(self, reviewer, step="BUILD-5", author="anthropic", retry="", commit=None, base=None):
         letter = lineup.REVIEWERS[reviewer].letter
         self.write(f"{step}-{reviewer}-find{retry}-request.md",
                    f"<!-- alien-review\npolicy: {lineup.POLICY}\nauthor: {author}\nstep: {step}\npass: find\n"
-                   f"reviewer: {reviewer}\n-->\n")
+                   f"reviewer: {reviewer}\ncommit: {commit or self.sha}\nbase: {base or self.sha}\n-->\n")
         return self.write(f"{step}-{reviewer}-find{retry}.md",
                           f"# finder: {reviewer}\n\n## Findings\n### {letter}1. Found by one of them\n- Fix: x\n")
 
@@ -158,6 +158,37 @@ class PassInputsTest(unittest.TestCase):
         gemini = self.finder("gemini")
         os.remove(os.path.join(self.dir, "BUILD-5-gemini-find-request.md"))
         self.fails(["rule", "gemini"], [good, gemini], "its request is missing")
+
+    def test_a_given_record_of_another_commit_or_base_fails(self):
+        for stale in ({"commit": "c" * 40}, {"base": "c" * 40}):
+            field = next(iter(stale))
+            self.fails(["rule", "gemini"], [self.finder("astra", **stale), self.finder("gemini")], f"its {field} is ccc")
+        rule, _ = self.ruling()
+        beside = rule[:-3] + "-request.md"
+        with open(beside) as f:
+            text = f.read()
+        self.write(beside, text.replace(f"commit: {self.sha}", "commit: " + "c" * 40))
+        self.fails(["last", "astra"], [rule], "its commit is ccc")
+
+    def test_a_plans_last_say_reads_an_amended_commit_on_the_same_base(self):
+        rule, _ = self.ruling(step="PLAN-2")
+        base = self.sha
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "amended")
+        self.sha = git(self.repo, "rev-parse", "HEAD").strip()
+        for given, refused in ((base, False), (self.sha, True)):
+            a = self.parse("plan", "last", "astra", ["anthropic"], "--given", rule, "--base", given)
+            if refused:
+                with self.assertRaisesRegex(run.Failure, "its base is"):
+                    run.prepare(a, tempfile.mkdtemp(dir=self.root))
+            else:
+                run.prepare(a, tempfile.mkdtemp(dir=self.root))
+
+    def test_the_reason_a_record_is_refused_holds_no_terminal_control_character(self):
+        bad = self.finder("astra", author="\x1b[2Jx")
+        a = self.parse("build", "rule", "gemini", ["anthropic"], "--given", bad, "--given", self.finder("gemini"))
+        with self.assertRaises(run.Failure) as e:
+            run.prepare(a, tempfile.mkdtemp(dir=self.root))
+        self.assertNotIn("\x1b", str(e.exception))
 
     def test_a_finders_record_a_list_or_a_map_reaches_no_pass_it_is_not_for(self):
         rule, _ = self.ruling()

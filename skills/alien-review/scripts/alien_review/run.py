@@ -194,8 +194,9 @@ def records_given(a, work, folder):
     if sorted(kinds) != need:
         fail(f"a {a.pass_} pass rules on {', '.join(need) or 'no record'}, once each; "
              f"given the records {', '.join(kinds) or 'none'} and the other files {', '.join(others) or 'none'}")
+    commit = None if a.mode == "plan" and a.pass_ == "last" else a.sha  # the last say reads the amended plan
     for path in a.given:
-        if os.path.basename(path) in texts and (said := records.origin_flag(path, a.author)):
+        if os.path.basename(path) in texts and (said := records.origin_flag(path, a.author, commit, a.base)):
             fail(f"--given {said}")
     if a.pass_ == "rule":
         return [merged(a, work, folder, texts)], [], others
