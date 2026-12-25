@@ -1,10 +1,12 @@
 """The request a pass gets: written from fixed fields, with any supplied text fenced as data.
 
-The header is the one `check.py` reads. Its fields come from the script's own arguments, never from
+The header is the one `records.py` reads. Its fields come from the script's own arguments, never from
 text a requester supplied, and none may hold a newline. Supplied text (a PR body, an earlier
 record's content) goes in under a fence longer than any run of backticks inside it.
 """
 import re
+
+from . import lineup
 
 
 def fence(text):
@@ -14,9 +16,10 @@ def fence(text):
     return f"{ticks}text\n{body}{ticks}\n"
 
 
-def write(*, mode, step, pass_, reviewer, sha, base, nonce, find, rule, brief, data, given=()):
-    fields = [("mode", mode), ("step", step), ("pass", pass_), ("reviewer", reviewer), ("commit", sha),
-              ("base", base), ("nonce", nonce)] + [("find", f) for f in find] + [("rule", r) for r in rule] + [("given", g) for g in given]
+def write(*, mode, step, pass_, reviewer, author, sha, base, nonce, lists, rule, brief, data, given=()):
+    fields = [("policy", lineup.POLICY), ("author", author), ("mode", mode), ("step", step), ("pass", pass_), ("reviewer", reviewer), ("commit", sha),
+              ("base", base), ("nonce", nonce)]
+    fields += [("list", n) for n in lists] + [("rule", r) for r in rule] + [("given", g) for g in given]
     for name, value in fields:
         if not re.fullmatch(r"[A-Za-z0-9._/-]+", value):
             raise ValueError(f"the field {name} holds more than a name: {value!r}")

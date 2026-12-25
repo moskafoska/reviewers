@@ -1,79 +1,41 @@
-"""`alien-review --check <last say>`: checks an alien review's records against the grammar.
+"""`alien-review --check <last say> --author <maker>`: checks an alien review's records against the grammar.
 
 The grammar is the one the briefs in `../../briefs/` give. The last say's request, beside it as
-`<last say>-request.md` with `.md` dropped first, names the step, the commit and the records: the
-finders' lists (`find:`) and the referee's rulings (`rule:`). Fable's rulings stand unless the last
-say amends them; the last say's lines replace the ones they amend. It checks the records' form,
-not whether the steps happened.
+`<last say>-request.md` with `.md` dropped first, names the step, the commit, the ruling (`rule:`)
+and the merged list it ruled on (`list:`), whose map leads back to the finders' records. The caller
+says who wrote the change; every record must be from that author's lineup. The referee's rulings
+stand unless the last say amends them; the last say's lines replace the ones they amend. It checks
+the records' form, not whether the steps happened.
 """
+import argparse
+import json
 import os
 import re
 import sys
 
+from . import lineup, merge, records
+
 ALLOWED = {"PLAN-2": {"PLAN-1", "PLAN-3"}, "BUILD-5": {"BUILD-1", "PLAN-1", "SHIP-1"}}
 FORWARD = {"PLAN-3", "SHIP-1"}
 
-ID = r"[AG][0-9]+"
-FINDING = re.compile(rf"^### ({ID})\. ")
+ID = r"N[0-9]+"  # the merged list's
 STARTS_RULING = re.compile(r"^- \*\*")
 # A note's head is a label and a colon: `- **Checked:**`, `- **Re-checked AC2:**`.
 NOTE = re.compile(r"^- \*\*[A-Za-z][^*:]*:\*\*")
-# A finding id, in either case, so a slipped `a2.` makes a bullet a ruling, held to the grammar.
-NAMES_ID = re.compile(r"(?<![A-Za-z0-9])[AGag][0-9]+(?![A-Za-z0-9])")
+# A finding id, in either case, so a slipped `n2.` makes a bullet a ruling, held to the grammar.
+NAMES_ID = re.compile(r"(?<![A-Za-z0-9])[Nn][0-9]+(?![A-Za-z0-9])")
 UPHELD = re.compile(
     rf"^- \*\*({ID})\. UPHELD\.\*\* S([1-5]) L([1-5]) D([1-5]) = ([0-9]+), (blocker|fixed|caveat)\.(?: |$)"
 )
 DISMISSED = re.compile(rf"^- \*\*({ID})\. DISMISSED\.\*\*(?: |$)")
 DUPLICATE = re.compile(rf"^- \*\*({ID})\. DUPLICATE of ({ID})\.\*\*(?: |$)")
 AMENDED_SOLUTION = re.compile(rf"^- \*\*({ID})\.\*\*\s*$")
-REQUEST_FIELD = re.compile(r"^(mode|step|pass|reviewer|commit|base|nonce|find|rule|given): *(.+?)\s*$")
-# A record's name, a retry's included: <STEP>-<reviewer>-<pass>[-retry-<n>].md
-RECORD = re.compile(r"^([A-Z]+-[0-9])-(astra|gemini|fable)-(find|rule|last)(-retry-[0-9]+)?\.md$")
-# The records each pass rules on, by reviewer and pass, once each. The runner holds a pass to it too.
-NEEDS = {"find": [], "rule": ["astra-find", "gemini-find"], "last": ["astra-find", "gemini-find", "fable-rule"]}
-
-
-def record_pass(name):
-    """The pass a record's name says wrote it (find, rule or last), of any step; else None."""
-    m = RECORD.fullmatch(name)
-    return m.group(3) if m else None
-
-
-def record_kind(name, step):
-    """A record's reviewer and pass, as "astra-find", if the name is a record of this step; else None."""
-    m = RECORD.fullmatch(name)
-    return f"{m.group(2)}-{m.group(3)}" if m and m.group(1) == step else None
-
 
 class Ruling:
     def __init__(self, ident, kind, scores=None, disposition=None, of=None):
         self.ident, self.kind, self.scores, self.disposition, self.of = ident, kind, scores, disposition, of
         self.solution = None  # "solution" or "open"
         self.solution_rejected = False
-
-
-def read(path):
-    """A record's lines; a record that is a link is refused, as the sandbox could plant one."""
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-    with open(fd, encoding="utf-8", errors="replace") as f:
-        return f.read().splitlines()
-
-
-def request_fields(last_say):
-    path = re.sub(r"\.md$", "", last_say) + "-request.md"
-    fields = {"find": [], "rule": []}
-    inside = False
-    for line in read(path):
-        if line.strip() == "<!-- alien-review":
-            inside = True
-        elif inside and line.strip() == "-->":
-            break
-        elif inside and (m := REQUEST_FIELD.match(line.strip())):
-            if m.group(1) in ("find", "rule"):
-                fields[m.group(1)].append(m.group(2))
-            else:
-                fields[m.group(1)] = m.group(2)
-    return fields
 
 
 def solution_of(block):
@@ -137,30 +99,33 @@ def check_scores(r, flags):
         flags.append(f"{r.ident}: under 27 is a caveat, not fixed ({product})")
 
 
-def check(last_say):
-    return inspect(last_say)[0]
+def check(last_say, author, row):
+    return inspect(last_say, author, row)[0]
 
 
-def inspect(last_say):
+def inspect(last_say, author, row):
     """The records' flags, and the last say's GOTO and head; both None where it has no verdict."""
     flags = []
     folder = os.path.dirname(os.path.abspath(last_say))
     try:
-        fields = request_fields(last_say)
+        fields = records.request_fields(last_say)
     except OSError as e:
         return [f"the last say's request is missing: {e.filename}"], None, None
-    if not request_shape(fields, flags):
-        return flags, None, None
-    found = finders_ids(folder, fields["find"], flags)
-    final = referee_rulings(folder, fields["rule"], flags)
-    fable = {k: (v.disposition, v.solution) for k, v in final.items()}
-    say = read(last_say)
+    if said := records.policy_flag(fields, author):
+        return [clean(f"the last say's request: {said}")], None, None
+    if not request_shape(fields, row, flags):
+        return [clean(f) for f in flags], None, None
+    ruling = os.path.join(folder, fields["rule"][0])
+    found = merged_ids(ruling, fields["step"], author, row, flags)
+    final = referee_rulings(ruling, author, flags)
+    by_referee = {k: (v.disposition, v.solution) for k, v in final.items()}
+    say = records.read(last_say).splitlines()
     verdict_at = next((i for i, line in enumerate(say) if line.strip() == "## Verdict"), None)
     amend(final, say[:verdict_at] if verdict_at is not None else say, flags)
     cross_check(found, final, flags)
     goto, head = verdict(say, verdict_at, flags)
     if goto is not None:
-        check_verdict(fields, final, fable, goto, head, flags)
+        check_verdict(fields, final, by_referee, goto, head, flags)
     return [clean(f) for f in flags], goto, head
 
 
@@ -169,38 +134,55 @@ def clean(text):
     return re.sub(r"[\x00-\x1f\x7f-\x9f]", "?", text)
 
 
-def request_shape(fields, flags):
-    if fields.get("step") not in ALLOWED:
-        flags.append(f"the request names no step the alien review has: {fields.get('step')}")
-    if fields.get("pass") != "last" or fields.get("reviewer") != "astra":
-        flags.append("the request is not the last say's (pass last, reviewer astra)")
-    named = [(n, record_kind(n, fields.get("step")), field) for field in ("find", "rule") for n in fields[field]]
-    for name, kind, field in named:
-        if kind is None or not kind.endswith(field):
-            flags.append(f"{field}: {name} is not a record of this step's {field}")
-    if sorted(k for _, k, _ in named if k) != sorted(NEEDS["last"]):
-        flags.append("the request does not name one Astra list, one Gemini list and one ruling")
+def request_shape(fields, row, flags):
+    step = fields.get("step")
+    if step not in ALLOWED:
+        flags.append(f"the request names no step the alien review has: {step}")
+    if fields.get("pass") != "last" or fields.get("reviewer") != row.last:
+        flags.append(f"the request is not the last say's (pass last, reviewer {row.last})")
+    for name in fields["rule"]:
+        if [records.record_kind(name, step)] != row.needs("last"):
+            flags.append(f"rule: {name} is not a record of this step's {row.referee}-rule")
+    if len(fields["rule"]) != 1 or fields["list"] != [records.beside(name, "findings.md") for name in fields["rule"]]:
+        flags.append("the request does not name one ruling and its merged list")
     return not flags
 
 
-def finders_ids(folder, names, flags):
-    found = []
-    for name in names:
-        try:
-            found += [m.group(1) for line in read(os.path.join(folder, name)) if (m := FINDING.match(line))]
-        except OSError:
-            flags.append(f"a finder's record the request names is missing: {name}")
-    return found
+def merged_ids(ruling, step, author, row, flags):
+    """The ids of the merged list, held to its map and to the finders' records that the map names."""
+    list_path, map_path = merge.paths(ruling)
+    folder = os.path.dirname(ruling)
+    try:
+        text, mapping = records.read(list_path), json.loads(records.read(map_path))
+        names = mapping["records"] if isinstance(mapping, dict) else []
+        kinds = [records.record_kind(str(name), step) for name in names]
+        if sorted(map(str, kinds)) != row.needs("rule"):
+            flags.append(f"the merged list's map does not name this step's {' and '.join(row.needs('rule'))}")
+        else:
+            flags += [f for name in names if (f := records.origin_flag(os.path.join(folder, name), author))]
+            said = merge.differs({name: records.read(os.path.join(folder, name)) for name in names}, text, mapping)
+            if said:
+                flags.append(f"the merged list: {said}")
+        return merge.listed(text)
+    except OSError as e:
+        flags.append(f"a file of the merged list is missing: {os.path.basename(str(e.filename))}")
+    except merge.Unreadable as e:
+        flags.append(str(e))
+    except (ValueError, KeyError, TypeError):
+        flags.append("the merged list's map is not one a merge writes")
+    return []
 
 
-def referee_rulings(folder, names, flags):
+def referee_rulings(ruling, author, flags):
     final = {}
-    for name in names:
-        try:
-            for r in rulings(read(os.path.join(folder, name)), flags, name, skip_notes=True):
-                final[r.ident] = r
-        except OSError:
-            flags.append(f"the referee's record the request names is missing: {name}")
+    try:
+        for r in rulings(records.read(ruling).splitlines(), flags, os.path.basename(ruling), skip_notes=True):
+            final[r.ident] = r
+    except OSError:
+        flags.append(f"the referee's record the request names is missing: {os.path.basename(ruling)}")
+    else:
+        if said := records.origin_flag(ruling, author):
+            flags.append(said)
     return final
 
 
@@ -215,7 +197,7 @@ def amend(final, body, flags):
             final[r.ident].solution_rejected = True
         else:
             if r.kind == "upheld" and r.solution is None and r.ident in final:
-                r.solution = final[r.ident].solution  # re-scored: Fable's solution carries forward
+                r.solution = final[r.ident].solution  # re-scored: the referee's solution carries forward
             else:
                 r.solution_rejected = r.kind == "upheld"
             final[r.ident] = r
@@ -236,7 +218,7 @@ def cross_check(found, final, flags):
                 flags.append(f"{ident}: upheld {r.disposition} with no Solution: or OPEN:")
 
 
-def check_verdict(fields, final, fable, goto, head, flags):
+def check_verdict(fields, final, by_referee, goto, head, flags):
     step = fields["step"]
     if goto not in ALLOWED[step]:
         flags.append(f"GOTO {goto} is not allowed at {step}")
@@ -247,18 +229,18 @@ def check_verdict(fields, final, fable, goto, head, flags):
     for ident, r in final.items():
         if r.solution == "open" and r.disposition in ("blocker", "fixed") and goto != "PLAN-1":
             flags.append(f"{ident}: OPEN needs GOTO PLAN-1, not GOTO {goto}")
-        if goto in FORWARD and standing(step, r, fable.get(ident)):
+        if goto in FORWARD and standing(step, r, by_referee.get(ident)):
             flags.append(f"{ident}: GOTO {goto} goes forward over a standing {r.disposition} finding")
 
 
-def standing(step, r, by_fable):
+def standing(step, r, ruled):
     """A finally upheld blocker or fixed finding that still stands at this step."""
     if r.kind != "upheld" or r.disposition not in ("blocker", "fixed"):
         return False
     if step == "BUILD-5":
         return True
-    # At PLAN-2 the coordinator applied Fable's solutions before the last say read the head.
-    applied = by_fable and by_fable[0] in ("blocker", "fixed") and by_fable[1] == "solution"
+    # At PLAN-2 the coordinator applied the referee's solutions before the last say read the head.
+    applied = ruled and ruled[0] in ("blocker", "fixed") and ruled[1] == "solution"
     return not (applied and not r.solution_rejected)
 
 
@@ -277,12 +259,13 @@ def verdict(say, verdict_at, flags):
 
 
 def main(argv):
-    if len(argv) != 1:
-        print("usage: alien-review --check <last say>", file=sys.stderr)
-        return 2
+    p = argparse.ArgumentParser(prog="alien-review --check")
+    p.add_argument("last_say", help="the last say's record, with the review's other records beside it")
+    p.add_argument("--author", action="append", default=[], help="who wrote the change; repeats")
+    a = p.parse_args(argv)
     try:
-        flags = check(argv[0])
-    except (OSError, ValueError) as e:
+        flags = check(a.last_say, *lineup.lineup(a.author))
+    except (lineup.NoLineup, OSError, ValueError) as e:
         print(f"alien-review --check: {clean(str(e))}", file=sys.stderr)
         return 2
     for f in flags:
@@ -290,7 +273,3 @@ def main(argv):
     if not flags:
         print("records well-formed")
     return 1 if flags else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
