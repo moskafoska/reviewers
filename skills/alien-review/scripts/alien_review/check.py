@@ -112,9 +112,9 @@ def inspect(last_say, author, row):
     except OSError as e:
         return [f"the last say's request is missing: {e.filename}"], None, None
     if said := records.policy_flag(fields, author):
-        return [clean(f"the last say's request: {said}")], None, None
+        return [records.clean(f"the last say's request: {said}")], None, None
     if not request_shape(fields, row, flags):
-        return [clean(f) for f in flags], None, None
+        return [records.clean(f) for f in flags], None, None
     ruling = os.path.join(folder, fields["rule"][0])
     found = merged_ids(ruling, fields["step"], author, row, flags)
     final = referee_rulings(ruling, author, flags)
@@ -126,12 +126,7 @@ def inspect(last_say, author, row):
     goto, head = verdict(say, verdict_at, flags)
     if goto is not None:
         check_verdict(fields, final, by_referee, goto, head, flags)
-    return [clean(f) for f in flags], goto, head
-
-
-def clean(text):
-    """A flag as it prints: a record's text with no control character, which a terminal would obey."""
-    return re.sub(r"[\x00-\x1f\x7f-\x9f]", "?", text)
+    return [records.clean(f) for f in flags], goto, head
 
 
 def request_shape(fields, row, flags):
@@ -212,10 +207,23 @@ def cross_check(found, final, flags):
             flags.append(f"{ident}: a ruling for a finding no finder made")
         if r.kind == "duplicate" and r.of not in found:
             flags.append(f"{ident}: a duplicate of {r.of}, which no finder made")
+        if r.kind == "duplicate" and leads_back(ident, final):
+            flags.append(f"{ident}: its duplicates lead back to themselves, so none has a ruling of its own")
         if r.kind == "upheld":
             check_scores(r, flags)
             if r.disposition in ("blocker", "fixed") and r.solution is None:
                 flags.append(f"{ident}: upheld {r.disposition} with no Solution: or OPEN:")
+
+
+def leads_back(ident, final):
+    """Whether following a duplicate to what it is a duplicate of never reaches another ruling."""
+    seen = set()
+    while ident in final and final[ident].kind == "duplicate":
+        if ident in seen:
+            return True
+        seen.add(ident)
+        ident = final[ident].of
+    return False
 
 
 def check_verdict(fields, final, by_referee, goto, head, flags):
@@ -266,7 +274,7 @@ def main(argv):
     try:
         flags = check(a.last_say, *lineup.lineup(a.author))
     except (lineup.NoLineup, OSError, ValueError) as e:
-        print(f"alien-review --check: {clean(str(e))}", file=sys.stderr)
+        print(f"alien-review --check: {records.clean(str(e))}", file=sys.stderr)
         return 2
     for f in flags:
         print(f"FLAG {f}")

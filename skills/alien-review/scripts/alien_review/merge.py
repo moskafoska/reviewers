@@ -17,8 +17,13 @@ from . import lineup, records
 
 FENCE = re.compile(r"^\s*(`{3,}(?=[^`]*$)|~{3,})")
 FINDING = re.compile(r"^### ([A-Z][0-9]+)\. ")
+HEADING = re.compile(r"^ {0,3}(#{1,6})\s")
+# What starts as a finding does, in whatever form: a heading of any level, or a bold bullet.
+DECLARES = re.compile(r"^ {0,3}#{1,6}\W*[A-Za-z][0-9]+(?![A-Za-z0-9])")
+BULLET = re.compile(r"^\s*(?:[-*+]|[0-9]+[.)])\s+\*\*([A-Z][0-9]+)(?![A-Za-z0-9])")
 LISTED = re.compile(r"^### (N[0-9]+)\. ", re.M)
-SOME_ID = re.compile(r"(?<![A-Za-z0-9])[AGFagf][0-9]+(?![A-Za-z0-9])")
+LETTERS = "".join(r.letter + r.letter.lower() for r in lineup.REVIEWERS.values())
+SOME_ID = re.compile(rf"(?<![A-Za-z0-9])[{LETTERS}][0-9]+(?![A-Za-z0-9])")
 TITLE = "# Alien review: the findings of both finders, merged\n"
 
 
@@ -44,14 +49,20 @@ def unfenced(lines):
 
 
 def findings(name, text):
-    """A finder's record as {id: its lines}, in the record's order."""
+    """A finder's record as {id: its lines}, in the record's order. What starts as a finding does, but
+    not in its one form, is refused: read as anything else, the finding would be lost."""
     letter = lineup.REVIEWERS[records.RECORD.fullmatch(name).group(2)].letter
-    found, block, seen, inside, stray = {}, None, False, False, []
+    found, block, seen, inside, stray, bullets = {}, None, False, False, [], []
     for line, plain in unfenced(text.splitlines()):
-        if plain and (re.match(r"^#{1,2} ", line) or line.startswith("REVIEW COMPLETE ")):
+        heading = HEADING.match(line) if plain else None
+        level = len(heading.group(1)) if heading else 0
+        declares = plain and DECLARES.match(line)
+        if plain and (m := BULLET.match(line)) and m.group(1)[0] == letter:
+            bullets.append(m.group(1))
+        if not declares and (level in (1, 2) or plain and line.startswith("REVIEW COMPLETE ")):
             block, inside = None, line.strip() == "## Findings"
             seen = seen or inside
-        elif plain and re.match(r"^#{3,} ", line) and (SOME_ID.search(line) or inside and line.startswith("### ")):
+        elif declares or level > 2 and SOME_ID.search(line) or level == 3 and inside:
             m = FINDING.match(line)
             if not m or m.group(1)[0] != letter:
                 raise Unreadable(f"not a finding's heading, `### {letter}<n>. <title>`: {line.strip()}")
@@ -66,6 +77,8 @@ def findings(name, text):
         raise Unreadable("it has no ## Findings")
     if m := SOME_ID.search("\n".join(stray)):
         raise Unreadable(f"it names {m.group(0)} above any finding's heading")
+    if lost := [ident for ident in bullets if ident not in found]:
+        raise Unreadable(f"{lost[0]} is a bullet, not a finding's heading, `### {letter}<n>. <title>`")
     return found
 
 
@@ -76,7 +89,7 @@ def read_all(texts):
         try:
             found.update({(name, ident): lines for ident, lines in findings(name, text).items()})
         except Unreadable as e:
-            raise Unreadable(f"{name}: {e}") from None
+            raise Unreadable(records.clean(f"{name}: {e}")) from None
     return found
 
 
@@ -135,10 +148,13 @@ def main(argv):
     p.add_argument("--author", action="append", default=[], help="who wrote the change; repeats")
     p.add_argument("--retry", type=int, default=0, help="the retry of the rule pass this list is for")
     a = p.parse_args(argv)
+    if a.retry < 0:
+        p.error("--retry is a retry's number, 1 or more")
     try:
         author, row = lineup.lineup(a.author)
         names = [os.path.basename(path) for path in a.find]
-        step = names[0].split("-astra-")[0].split("-gemini-")[0].split("-fable-")[0]
+        first = records.RECORD.fullmatch(names[0])
+        step = first.group(1) if first else None
         if sorted(str(records.record_kind(n, step)) for n in names) != row.needs("rule"):
             raise Unreadable(f"the finders are {' and '.join(row.finders)} when {author} wrote the change")
         for path in a.find:

@@ -29,7 +29,7 @@ import tempfile
 import time
 from functools import lru_cache
 
-from . import export, lineup, merge, proxy, records, request
+from . import check, export, lineup, merge, proxy, records, request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(os.path.dirname(HERE))  # the skill's folder, which holds briefs/
@@ -82,6 +82,8 @@ def parse(argv):
     if (a.pass_, a.reviewer) not in a.row.passes():
         who = " and ".join(r for pass_, r in a.row.passes() if pass_ == a.pass_)
         p.error(f"{a.pass_} is not {a.reviewer}'s pass when {a.author} wrote the change: it is {who}'s")
+    if a.retry < 0:
+        p.error("--retry is a retry's number, 1 or more")
     if not re.fullmatch(r"[0-9a-f]{40}", a.sha) or not re.fullmatch(r"[0-9a-f]{40}", a.base):
         p.error("the commits are full shas")
     a.data = [tuple(item.partition("=")[::2]) for item in a.data]  # (title, path)
@@ -163,17 +165,11 @@ def prepare(a, work):
 
 
 def read_plain(path, what):
-    """A given file's bytes, if the file itself is a plain file: not a link, nor a pipe, which would
-    hang the pass while it holds the lock. A run's spool folder could plant either. The folders
-    above it are not checked: the coordinator names them."""
+    """A given file's bytes; the pass fails where it is not a plain file."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        return records.read_bytes(path)
     except OSError as e:
         fail(f"{what}: not a plain file ({e.strerror})")
-    with os.fdopen(fd, "rb") as f:
-        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-            fail(f"{what}: not a plain file")
-        return f.read()
 
 
 RESERVED = {"pr.diff", "request.md", "tree"}  # the pass's own files, which a given file may not replace
@@ -208,6 +204,10 @@ def records_given(a, work, folder):
         lists = merge.paths(path)[0]
         put(folder, name, text.encode())
         put(folder, os.path.basename(lists), read_plain(lists, "the ruling's merged list"))
+        flags = []
+        check.merged_ids(path, STEP[a.mode], a.author, a.row, flags)  # else only --check would tell, too late
+        if flags:
+            fail(f"--given {name}: {'; '.join(map(records.clean, flags))}")
     return [os.path.basename(merge.paths(name)[0]) for name in texts], list(texts), others
 
 
@@ -476,29 +476,33 @@ def holds_secret(text):
     return any(re.search(p, text) for p in SECRETS)
 
 
-def side_files(work):
-    """The proxy's log and, for Fable, what it loaded: they go to --out beside the record."""
-    for name in ("proxy.log", "loaded.json"):
-        path = os.path.join(work, name)
-        if os.path.exists(path):
-            with open(path, errors="replace") as f:
-                yield f.read()
+def beside_record(a, work, folder):
+    """What goes to --out beside the record and its request, as (file, its name there): the proxy's log,
+    what Claude loaded and, for a rule pass, the merged list it ruled on and its map."""
+    name = record_name(a)
+    list_name, map_name = merge.paths(name)
+    files = ((os.path.join(work, "proxy.log"), records.beside(name, "proxy.log")),
+             (os.path.join(work, "loaded.json"), records.beside(name, "loaded.json")),
+             (os.path.join(folder, list_name), list_name), (os.path.join(work, map_name), map_name))
+    return [(source, kept) for source, kept in files if os.path.exists(source)]
+
+
+def side_files(a, work, folder):
+    """The text of each of those, for the scan for secrets."""
+    for source, _ in beside_record(a, work, folder):
+        with open(source, errors="replace") as f:
+            yield f.read()
 
 
 def keep(a, work, folder, record, text):
-    """Writes the pass's files to --out: the record, its request, the proxy's log, what Claude loaded,
-    and, for a rule pass, the merged list it ruled on and its map."""
+    """Writes the pass's files to --out."""
     name = record_name(a)
     os.makedirs(a.out, exist_ok=True)
     for path, content in ((name, record), (records.beside(name, "request.md"), text)):
         with open(os.path.join(a.out, path), "w") as f:
             f.write(content)
-    list_name, map_name = merge.paths(name)
-    for source, kept in ((os.path.join(work, "proxy.log"), records.beside(name, "proxy.log")),
-                         (os.path.join(work, "loaded.json"), records.beside(name, "loaded.json")),
-                         (os.path.join(folder, list_name), list_name), (os.path.join(work, map_name), map_name)):
-        if os.path.exists(source):
-            shutil.copyfile(source, os.path.join(a.out, kept))
+    for source, kept in beside_record(a, work, folder):
+        shutil.copyfile(source, os.path.join(a.out, kept))
 
 
 def main(argv):
@@ -516,7 +520,7 @@ def main(argv):
             os.close(fd)
         if not record.rstrip().endswith(f"REVIEW COMPLETE {nonce}"):
             fail("the record does not end with its nonce: an incomplete or foreign answer")
-        if any(holds_secret(t) for t in (record, text, *side_files(work))):
+        if any(holds_secret(t) for t in (record, text, *side_files(a, work, folder))):
             # The pass's folder stays, on purpose, for the owner to read; nothing reaches --out.
             print(f"STOP: a record looks like it holds a secret; it is kept out, in {work}", file=sys.stderr)
             return 3

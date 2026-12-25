@@ -1,7 +1,9 @@
 """An alien review's records on disk: their names, the header of the request beside each, and whether
 a record belongs to a review under the author's lineup."""
+import errno
 import os
 import re
+import stat
 
 from . import lineup
 
@@ -36,11 +38,25 @@ def beside(record, suffix):
     return re.sub(r"\.md$", "", record) + "-" + suffix
 
 
-def read(path):
-    """A record's text; a record that is a link is refused, as the sandbox could plant one."""
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-    with open(fd, encoding="utf-8", errors="replace") as f:
+def read_bytes(path):
+    """A file's bytes, if the file itself is a plain file: not a link, nor a pipe, which would hang
+    the reader. A run's spool folder could plant either. The folders above it are not checked: the
+    coordinator names them."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with open(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EINVAL, "a pipe, a device or the like", path)
         return f.read()
+
+
+def read(path):
+    """A record's text."""
+    return read_bytes(path).decode(errors="replace")
+
+
+def clean(text):
+    """A message as it prints: a record's text with no control character, which a terminal would obey."""
+    return re.sub(r"[\x00-\x1f\x7f-\x9f]", "?", text)
 
 
 def request_fields(record):

@@ -278,6 +278,19 @@ class CheckTest(unittest.TestCase):
         ruling = RULING.replace("DUPLICATE of N1", "DUPLICATE of N7")
         self.assertFlag(self.records(ruling=ruling), "N3: a duplicate of N7")
 
+    def test_duplicates_that_lead_back_to_themselves_are_flagged_and_a_chain_is_not(self):
+        n1 = RULING[RULING.index("- **N1."):RULING.index("- **N2.")]
+        for of in ("N1", "N3"):
+            flags = self.records(ruling=RULING.replace(n1, f"- **N1. DUPLICATE of {of}.** The same.\n"))
+            self.assertFlag(flags, "N1: its duplicates lead back to themselves")
+        chain = RULING.replace("- **N2. UPHELD.** S1 L1 D1 = 1, caveat.", "- **N2. DUPLICATE of N3.**")
+        self.assertEqual(self.records(ruling=chain), [])
+
+    def test_a_finders_record_with_a_finding_the_list_would_lose_is_flagged(self):
+        files = self.files()
+        files["BUILD-5-astra-find.md"] = files["BUILD-5-astra-find.md"].replace("### A2. ", "## A2. ")
+        self.assertFlag(self.flags(files), "BUILD-5-astra-find.md: not a finding's heading")
+
     def test_a_record_the_request_names_but_is_missing_is_flagged(self):
         flags = self.records(req=request("BUILD-5", retry="-retry-9"))
         self.assertFlag(flags, "the referee's record the request names is missing")

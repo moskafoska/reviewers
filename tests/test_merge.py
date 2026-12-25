@@ -88,6 +88,12 @@ class MergeTest(unittest.TestCase):
             (ASTRA.replace("### A2. ", "### G2. "), "G2"),
             (ASTRA.replace("### A2. ", "#### A2. "), "A2"),
             (ASTRA.replace("### A2. ", "### A1. "), "twice"),
+            (ASTRA.replace("### A2. ", "## A2. "), "A2. A typo"),
+            (ASTRA.replace("### A2. ", "# A2 "), "A2 A typo"),
+            (ASTRA.replace("### A2. ", "## **A2.** "), "A2"),
+            (ASTRA.replace("### A2. ", " ### A2. "), "A2. A typo"),
+            (ASTRA.replace("and AC2\n", "and AC2\n- **A3.** a second finding, as a bullet\n"), "A3"),
+            (ASTRA.replace("## Not checked\n", "## Not checked\n- **A3.** a finding here\n"), "A3"),
             (ASTRA.replace("## Findings\n", ""), "## Findings"),
             (ASTRA.replace("```\n- Fix", "- Fix"), "fence"),
             (NONE.replace("None.", "- **A1.** it drops a file"), "A1"),
@@ -98,6 +104,20 @@ class MergeTest(unittest.TestCase):
                 self.build(astra=bad)
             self.assertIn(said, str(e.exception))
             self.assertIn(NAMES[0], str(e.exception))
+
+    def test_a_bullet_that_mentions_a_finding_of_the_record_is_part_of_the_text(self):
+        text, mapping = self.build(astra=ASTRA.replace("and AC2\n", "and AC2\n- **A1** is the cause\n"))
+        new = {v["id"]: k for k, v in mapping["ids"].items()}
+        self.assertIn(f"- **{new['A1']}** is the cause", text)
+
+    def test_the_reason_a_record_is_refused_holds_no_terminal_control_character(self):
+        with self.assertRaises(merge.Unreadable) as e:
+            self.build(astra=ASTRA.replace("### A2. ", "### A2 \x1b[2J"))
+        self.assertNotIn("\x1b", str(e.exception))
+
+    def test_every_reviewers_letter_makes_an_id(self):
+        for reviewer in lineup.REVIEWERS.values():
+            self.assertTrue(merge.SOME_ID.search(f"see {reviewer.letter}1"))
 
     def test_a_finding_under_another_section_is_kept_and_plain_notes_there_are_not(self):
         late = ASTRA.replace("## Not checked\n", "## Not checked\n### Tests\nA1 was not run.\n### A3. Late\n- Fix: x\n")

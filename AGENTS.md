@@ -10,7 +10,7 @@ skills' source: people install from it, so what `main` holds is what they run.
 - `skills/council-review/`: a review by subagents of the author's own session. `SKILL.md` is the
   instructions, `templates/` the shape of each record, `scripts/verdict.py` the scorer that turns
   a folder of rulings into the five-cell verdict.
-- `skills/alien-review/`: a review by three models outside the author's session. `SKILL.md` is the
+- `skills/alien-review/`: a review by models outside the author's session. `SKILL.md` is the
   instructions, `briefs/` what each pass is told, `setup.md` what the host needs, and
   `scripts/alien_review/` the runner: `run.py` builds the sandbox and runs one pass, `proxy.py`
   adds the login outside it, `bridge.py` is the sandbox's one way out, `export.py` and

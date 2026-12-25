@@ -124,6 +124,34 @@ class PassInputsTest(unittest.TestCase):
         os.remove(os.path.join(self.dir, "BUILD-5-gemini-rule-findings.md"))
         self.fails(["last", "astra"], [rule], "not a plain file")
 
+    def test_a_last_say_is_not_given_a_list_that_is_not_its_records(self):
+        rule, _ = self.ruling()
+        kept = os.path.join(self.dir, "BUILD-5-gemini-rule-findings.md")
+        with open(kept) as f:
+            text = f.read()
+        self.write(kept, text.replace("Found by one", "Altered by one", 1))
+        self.fails(["last", "astra"], [rule], "not the finders' findings")
+        self.write(kept, text)
+        os.remove(os.path.join(self.dir, "BUILD-5-gemini-rule-map.json"))
+        self.fails(["last", "astra"], [rule], "is missing: BUILD-5-gemini-rule-map.json")
+
+    def test_a_pipe_for_a_map_or_a_request_is_refused_and_does_not_hang(self):
+        rule, _ = self.ruling()
+        for name, said in (("BUILD-5-gemini-rule-map.json", "map.json"), ("BUILD-5-gemini-rule-request.md", "request")):
+            os.remove(os.path.join(self.dir, name))
+            os.mkfifo(os.path.join(self.dir, name))
+            self.fails(["last", "astra"], [rule], said)
+
+    def test_a_negative_retry_is_refused(self):
+        self.assertIn("retry", self.refused("build", "find", "astra", ["anthropic"], "--retry", "-1"))
+
+    def test_the_merged_list_is_scanned_for_secrets_with_the_rule_pass(self):
+        given = [x for f in ("astra", "gemini") for x in ("--given", self.finder(f))]
+        a = self.parse("build", "rule", "gemini", ["anthropic"], *given)
+        work = tempfile.mkdtemp(dir=self.root)
+        folder, _, _ = run.prepare(a, work)
+        self.assertTrue(any("Found by one of them" in text for text in run.side_files(a, work, folder)))
+
     def test_a_given_record_of_another_author_or_with_no_request_fails(self):
         good = self.finder("astra")
         self.fails(["rule", "gemini"], [good, self.finder("gemini", author="human")], "its author is human")
