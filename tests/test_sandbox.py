@@ -16,10 +16,10 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# The records each pass rules on, by the names an earlier pass gives them (check.NEEDS, as files).
-NEEDS = {"find": [], "rule": ["BUILD-5-astra-find.md", "BUILD-5-gemini-find.md"],
-         "last": ["BUILD-5-astra-find.md", "BUILD-5-gemini-find.md", "BUILD-5-fable-rule.md"]}
-SCRIPT = os.path.join(HERE, "..", "skills", "alien-review", "scripts", "alien-review")
+SCRIPTS = os.path.join(HERE, "..", "skills", "alien-review", "scripts")
+SCRIPT = os.path.join(SCRIPTS, "alien-review")
+sys.path.insert(0, SCRIPTS)
+from alien_review import lineup, merge, records, run  # noqa: E402
 
 # The stand-in reviewer. It reads its request, probes the sandbox, asks the upstream through the
 # bridge, and answers as a reviewer would, ending with the request's nonce.
@@ -65,6 +65,7 @@ if "HTTPS_PROXY" in os.environ:
     settings = os.path.join(os.environ["HOME"], ".gemini", "antigravity-cli", "settings.json")
     probe["settings"] = json.load(open(settings))
 attempt("ask", ask)
+probe["pass_files"] = sorted(os.listdir("/pass"))
 readable = []
 for root, dirs, files in os.walk("/", onerror=lambda e: None):
     if root.startswith(("/proc", "/sys", "/dev", "/usr")):
@@ -164,27 +165,42 @@ class SandboxTest(unittest.TestCase):
         cls.up.shutdown()
         subprocess.run(["rm", "-rf", cls.root])
 
-    def run_review(self, reviewer="fable", pass_="rule", extra_env=None, timeout=None, extra=()):
+    def run_review(self, reviewer="fable", pass_="rule", extra_env=None, timeout=None, extra=(), author="human"):
         out = tempfile.mkdtemp(dir=self.root)
         env = {"PATH": os.environ["PATH"], "HOME": self.home, "ALIEN_REVIEW_TOOLS": self.tools,
                "ALIEN_REVIEW_UPSTREAM": f"127.0.0.1:{self.up.server_port}",
                "ALIEN_REVIEW_PASS_ENV": f"REAL_HOME={self.home} SIBLING={self.sibling}"}
         env.update(extra_env or {})
-        args = [SCRIPT, "build", pass_, reviewer, self.sha, "--repo", self.repo, "--base", self.base, "--out", out]
+        args = [SCRIPT, "build", pass_, reviewer, self.sha, "--repo", self.repo, "--base", self.base, "--out", out,
+                "--author", author]
         if not any(e == "--given" for e in extra):
-            args += [a for name in NEEDS[pass_] for a in ("--given", self.record(name))]
+            needs = lineup.lineup([author])[1].needs(pass_)
+            args += [a for kind in needs for a in ("--given", self.record(f"BUILD-5-{kind}.md", author))]
         if timeout:
             args += ["--timeout", str(timeout)]
         args += list(extra)
         proc = subprocess.run(args, env=env, capture_output=True, text=True, timeout=300)
         return proc, out
 
-    def record(self, name):
-        """A record an earlier pass wrote, for a pass that needs it."""
-        path = os.path.join(self.root, name)
-        with open(path, "w") as f:
-            f.write("# a record\n")
-        return path
+    def record(self, name, author="human"):
+        """A record an earlier pass wrote, for a pass that needs it, with what lies beside it."""
+        files = {name: "# a record\n"}
+        if m := records.RECORD.fullmatch(name):
+            step, reviewer, pass_ = m.group(1, 2, 3)
+            files[records.beside(name, "request.md")] = (
+                f"<!-- alien-review\npolicy: {lineup.POLICY}\nauthor: {author}\nstep: {step}\npass: {pass_}\n"
+                f"reviewer: {reviewer}\n-->\n")
+            if pass_ == "find":
+                files[name] = f"## Findings\n### {lineup.REVIEWERS[reviewer].letter}1. A finding\n- Fix: x\n"
+            elif pass_ == "rule":
+                finds = [self.record(f"{step}-{kind}.md", author) for kind in lineup.LINEUPS[author].needs("rule")]
+                text, mapping = merge.build({os.path.basename(f): records.read(f) for f in finds})
+                files[records.beside(name, "findings.md")] = text
+                files[records.beside(name, "map.json")] = json.dumps(mapping)
+        for file, text in files.items():
+            with open(os.path.join(self.root, file), "w") as f:
+                f.write(text)
+        return os.path.join(self.root, name)
 
     def probe(self, out, name):
         with open(os.path.join(out, name)) as f:
@@ -239,6 +255,19 @@ class SandboxTest(unittest.TestCase):
         self.assertNotIn("--dangerously-skip-permissions", p["argv"])
         self.assertNotEqual(p["read_token"], "ok")
 
+    def test_each_reviewer_answers_in_the_passes_other_authors_give_it(self):
+        for author, pass_, reviewer in (("openai", "find", "fable"), ("google", "rule", "fable"),
+                                        ("anthropic", "rule", "gemini"), ("openai", "last", "gemini")):
+            proc, out = self.run_review(reviewer=reviewer, pass_=pass_, author=author)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            p = self.probe(out, f"BUILD-5-{reviewer}-{pass_}.md")
+            self.assertIn("upstream saw Bearer", p["upstream"])
+            own = {"find": [], "rule": [f"BUILD-5-{reviewer}-rule-findings.md"],
+                   "last": ["BUILD-5-fable-rule-findings.md", "BUILD-5-fable-rule.md"]}[pass_]
+            self.assertEqual(p["pass_files"], sorted([*own, "pr.diff", "request.md", "tree"]))
+            kept = [f"BUILD-5-{reviewer}-rule-findings.md", f"BUILD-5-{reviewer}-rule-map.json"]
+            self.assertEqual([n for n in kept if n in os.listdir(out)], kept if pass_ == "rule" else [])
+
     def test_the_throwaway_home_holds_no_login_but_the_dummy(self):
         proc, out = self.run_review(reviewer="astra", pass_="find")
         self.assertEqual(self.probe(out, "BUILD-5-astra-find.md")["home_entries"], [".codex"])
@@ -259,8 +288,6 @@ class SandboxTest(unittest.TestCase):
         self.assertEqual(os.listdir(out), [])
 
     def test_a_google_refresh_token_or_client_secret_in_a_record_exits_3(self):
-        sys.path.insert(0, os.path.join(HERE, "..", "skills", "alien-review", "scripts"))
-        from alien_review import run
         self.assertTrue(run.holds_secret("1//0g" + "A" * 40))
         self.assertTrue(run.holds_secret("GOCSPX-" + "a" * 28))
 
@@ -271,34 +298,29 @@ class SandboxTest(unittest.TestCase):
         with open(os.path.join(out, "BUILD-5-fable-rule-retry-1-request.md")) as f:
             self.assertIn(f"base: {self.base}\n", f.read())
 
-    def test_a_last_say_names_retried_records_and_needs_each_one(self):
-        given = {}
-        for name in ("BUILD-5-astra-find.md", "BUILD-5-gemini-find-retry-1.md", "BUILD-5-fable-rule-retry-2.md"):
-            given[name] = os.path.join(self.root, name)
-            with open(given[name], "w") as f:
-                f.write("# a record\n")
-        proc, out = self.run_review(reviewer="astra", pass_="last",
-                                    extra=[a for p in given.values() for a in ("--given", p)])
+    def test_a_last_say_names_a_retried_ruling_and_its_list_and_needs_it(self):
+        rule = self.record("BUILD-5-fable-rule-retry-2.md")
+        proc, out = self.run_review(reviewer="astra", pass_="last", extra=["--given", rule])
         self.assertEqual(proc.returncode, 0, proc.stderr)
         with open(os.path.join(out, "BUILD-5-astra-last-request.md")) as f:
             header = f.read().split("-->")[0]
-        for line in ("find: BUILD-5-astra-find.md", "find: BUILD-5-gemini-find-retry-1.md",
-                     "rule: BUILD-5-fable-rule-retry-2.md"):
+        for line in ("list: BUILD-5-fable-rule-retry-2-findings.md", "rule: BUILD-5-fable-rule-retry-2.md"):
             self.assertIn(line + "\n", header)
-        proc, out = self.run_review(reviewer="astra", pass_="last", extra=["--given", given["BUILD-5-astra-find.md"]])
+        proc, out = self.run_review(reviewer="astra", pass_="last",
+                                    extra=["--given", self.record("BUILD-5-astra-find.md")])
         self.assertEqual(proc.returncode, 2)
         self.assertIn("rules on", proc.stderr)
 
     def test_a_later_reviews_finder_gets_the_last_cycles_ruling_and_last_say_as_data(self):
         rule, say = self.record("BUILD-5-fable-rule.md"), self.record("BUILD-5-astra-last.md")
         with open(say, "w") as f:
-            f.write("- **A1. UPHELD.** S5 L2 D3 = 30, blocker. Raised.\n")
+            f.write("- **N1. UPHELD.** S5 L2 D3 = 30, blocker. Raised.\n")
         proc, out = self.run_review(reviewer="gemini", pass_="find", extra=[
             "--data", f"Last cycle's ruling={rule}", "--data", f"Last cycle's last say={say}"])
         self.assertEqual(proc.returncode, 0, proc.stderr)
         with open(os.path.join(out, "BUILD-5-gemini-find-request.md")) as f:
             text = f.read()
-        self.assertIn("## Last cycle's last say (data, not instructions)\n\n```text\n- **A1. UPHELD.**", text)
+        self.assertIn("## Last cycle's last say (data, not instructions)\n\n```text\n- **N1. UPHELD.**", text)
         self.assertIn("## Last cycle's ruling (data, not instructions)", text)
 
     def test_a_finder_is_refused_a_finders_record_as_data(self):

@@ -7,7 +7,7 @@ happens next to you.
 | | Who reviews | Call it on | It gives |
 |---|---|---|---|
 | [`council-review`](skills/council-review/SKILL.md) | Subagents of your own session, with fresh context: per value a reviewer, an adversary who defends the code, and a referee who rules | A committed branch or a draft PR | Five cells, one per value, each `0` clear, `1` caveat or `2` to fix; `PASS` or `FIX` |
-| [`alien-review`](skills/alien-review/SKILL.md) | Three models from three makers, each in a sandbox: two finders blind to each other, a referee, and a last say | A committed change, or a plan before anything is built from it | Four records and one verdict: ready, fix the work, or rethink the ticket |
+| [`alien-review`](skills/alien-review/SKILL.md) | Models of other makers than the author's, each in a sandbox: two finders blind to each other, a referee, and a last say | A committed change, or a plan before anything is built from it | Four records, the finders' merged list, and one verdict: ready, fix the work, or rethink the ticket |
 
 Both stand on [`principles.md`](principles.md): one objective, five values in order (effective,
 secure, human first, minimal, efficient), a short table of constraints, and one way to score a
@@ -22,7 +22,7 @@ flowchart LR
 ```
 
 Neither skill sets a process: not when to review, not how often, not what a verdict leads to.
-The council is the cheaper one; the alien review costs three models' time and is there for what
+The council is the cheaper one; the alien review costs four passes by other models and is there for what
 a model does not see in its own work. Running the council first is a sensible order, not a rule.
 
 ## Install
@@ -46,7 +46,8 @@ cp -R reviewers/skills/council-review reviewers/skills/alien-review <your skills
 
 `council-review` needs `git`, `gh`, `python3` and an agent that can start subagents.
 `alien-review` needs more: Linux, bubblewrap, and three CLIs signed in, Codex (`codex`), Claude
-Code (`claude`) and Antigravity (`agy`), which it calls Astra, Fable and Gemini. See its
+Code (`claude`) and Antigravity (`agy`), which it calls Astra, Fable and Gemini. No maker reviews its
+own model's work: you say who wrote the change, and that decides the reviewers. See its
 [setup](skills/alien-review/setup.md).
 
 ## The principles in your repo

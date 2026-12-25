@@ -1,11 +1,13 @@
 """One pass of an alien review, in a sandbox: `alien-review <mode> <pass> <reviewer> <sha>`.
 
-mode is plan (PLAN-2) or build (BUILD-5); pass and reviewer are find astra, find gemini, rule fable
-or last astra. The pass gets a folder of its own: the export of <sha>, the diff from --base, the
-records --given names, and its request, written from fixed fields. The reviewer runs in
-bubblewrap with no network, a throwaway home and a dummy token; the credential proxy outside adds
-the real login. Its record, its request and the proxy's log go to --out as <STEP>-<reviewer>-<pass>.md,
-...-request.md and ...-proxy.log.
+mode is plan (PLAN-2) or build (BUILD-5); pass is find, rule or last. --author says who wrote the
+change, and lineup.py then says which reviewer has each pass; any other is refused. The pass gets a
+folder of its own: the export of <sha>, the diff from --base, what --given names (the finders'
+records as one list that says nothing of who found what), and its request, written from fixed
+fields. The reviewer runs in bubblewrap with no network, a throwaway home and a dummy token; the
+credential proxy outside adds the real login. Its record, its request and the proxy's log go to
+--out as <STEP>-<reviewer>-<pass>.md, ...-request.md and ...-proxy.log. A rule pass also leaves the
+merged list it ruled on and its map.
 
 Exit codes: 0 done; 2 a failure or a timeout, nothing written to --out; 3 the record looks like it
 holds a secret, so it is kept out of --out (and so of the records), in the pass's folder.
@@ -27,14 +29,12 @@ import tempfile
 import time
 from functools import lru_cache
 
-from . import check, export, proxy, request
+from . import check, export, lineup, merge, proxy, records, request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(os.path.dirname(HERE))  # the skill's folder, which holds briefs/
-PASSES = {("find", "astra"), ("find", "gemini"), ("rule", "fable"), ("last", "astra")}
 STEP = {"plan": "PLAN-2", "build": "BUILD-5"}
 BINARY = {"astra": "codex", "fable": "claude", "gemini": "agy"}
-MODEL = {"astra": "gpt-6-astra", "fable": "claude-fable-5-2"}  # Gemini's model names its effort
 PORT = 8443  # the bridge's port, on the sandbox's own loopback
 CAP = 400  # the requests one pass may send through the proxy
 MAX_RECORD = 2 * 1024 * 1024
@@ -63,6 +63,8 @@ def parse(argv):
     p.add_argument("pass_", metavar="pass", choices=["find", "rule", "last"])
     p.add_argument("reviewer", choices=sorted(BINARY))
     p.add_argument("sha")
+    p.add_argument("--author", action="append", default=[],
+                   help=f"who wrote the change, base to head: {', '.join(lineup.AUTHORS)}; repeats")
     p.add_argument("--repo", default=os.getcwd(), help="the repository under review; the current folder by default")
     p.add_argument("--base", required=True, help="the commit the diff is taken from: the PR's base")
     p.add_argument("--out", required=True, help="where the record and its request go")
@@ -73,24 +75,31 @@ def parse(argv):
                    help="medium for built reviews; high where the owner asks it")
     p.add_argument("--retry", type=int, default=0, help="a retry's number, so its record is named apart")
     a = p.parse_args(argv)
-    if (a.pass_, a.reviewer) not in PASSES:
-        p.error(f"{a.pass_} is not {a.reviewer}'s pass")
+    try:
+        a.author, a.row = lineup.lineup(a.author)
+    except lineup.NoLineup as e:
+        p.error(str(e))
+    if (a.pass_, a.reviewer) not in a.row.passes():
+        who = " and ".join(r for pass_, r in a.row.passes() if pass_ == a.pass_)
+        p.error(f"{a.pass_} is not {a.reviewer}'s pass when {a.author} wrote the change: it is {who}'s")
+    if a.retry < 0:
+        p.error("--retry is a retry's number, 1 or more")
     if not re.fullmatch(r"[0-9a-f]{40}", a.sha) or not re.fullmatch(r"[0-9a-f]{40}", a.base):
         p.error("the commits are full shas")
     a.data = [tuple(item.partition("=")[::2]) for item in a.data]  # (title, path)
-    if a.pass_ == "find":
-        refuse_finder_inputs(a, p)
+    refuse_inputs(a, p)
     return a
 
 
-def refuse_finder_inputs(a, p):
-    """Finders are blind: no earlier pass's file, and no finder's record of this review or the
-    last. Refused here, before the lock, which can wait behind another review."""
-    if a.given:
+def refuse_inputs(a, p):
+    """Finders are blind to one another, and the judges to who found what: no pass gets a file that
+    tells it as data, and a finder gets no earlier pass's file. Refused here, before the lock, which
+    can wait behind another review."""
+    if a.pass_ == "find" and a.given:
         p.error("a find pass takes no --given: a later review's finders get the last cycle's rulings as --data")
     for title, path in a.data:
-        if check.record_pass(os.path.basename(path)) == "find":
-            p.error(f"--data {title}: a finder's record; finders never see one another's")
+        if records.names_a_finder(os.path.basename(path)):
+            p.error(f"--data {title}: a finder's record, a merged list or its map; no pass is told who found what")
 
 
 def stand_in():
@@ -143,11 +152,11 @@ def prepare(a, work):
     diff = export.git(a.repo, "diff", "--no-ext-diff", "--no-textconv", "--text", f"{a.base}...{a.sha}")
     with open(os.path.join(folder, "pr.diff"), "wb") as f:
         f.write(diff)
-    finds, rules, others = records_given(a, folder)
+    lists, rules, others = records_given(a, work, folder)
     data = {title: read_plain(path, f"--data {title}").decode(errors="replace") for title, path in a.data}
     nonce = secrets.token_hex(8)
-    text = request.write(mode=a.mode, step=STEP[a.mode], pass_=a.pass_, reviewer=a.reviewer, sha=a.sha, base=a.base,
-                         nonce=nonce, find=finds, rule=rules, given=others, brief=brief(a.pass_), data=data)
+    text = request.write(mode=a.mode, step=STEP[a.mode], pass_=a.pass_, reviewer=a.reviewer, author=a.author,
+                         sha=a.sha, base=a.base, nonce=nonce, lists=lists, rule=rules, given=others, brief=brief(a.pass_), data=data)
     if a.reviewer == "gemini" and len(text.encode()) > AGY_MAX_REQUEST:
         fail("the request is too long for agy's one argument: shorten the --data text")
     with open(os.path.join(folder, "request.md"), "w") as f:
@@ -156,44 +165,71 @@ def prepare(a, work):
 
 
 def read_plain(path, what):
-    """A given file's bytes, if the file itself is a plain file: not a link, nor a pipe, which would
-    hang the pass while it holds the lock. A run's spool folder could plant either. The folders
-    above it are not checked: the coordinator names them."""
+    """A given file's bytes; the pass fails where it is not a plain file."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        return records.read_bytes(path)
     except OSError as e:
         fail(f"{what}: not a plain file ({e.strerror})")
-    with os.fdopen(fd, "rb") as f:
-        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-            fail(f"{what}: not a plain file")
-        return f.read()
 
 
 RESERVED = {"pr.diff", "request.md", "tree"}  # the pass's own files, which a given file may not replace
 
 
-def records_given(a, folder):
-    """Copies each --given file into the pass, a plain file under a name of its own, and sorts it by
-    its name: a record of this step (a retry's included), or another file, such as the amendment's
-    diff, which the header names as given:."""
-    finds, rules, others, kinds = [], [], [], []
-    for given in a.given:
-        name = os.path.basename(given)
-        if name in RESERVED or not re.fullmatch(r"[A-Za-z0-9._-]+", name) or os.path.exists(os.path.join(folder, name)):
+def records_given(a, work, folder):
+    """Puts what --given names in the pass's folder, a plain file each under a name of its own. The
+    finders' records go in as one merged list, never themselves; a ruling brings the list it ruled
+    on. Any other file, such as the amendment's diff, the header names as given:."""
+    texts, others, kinds = {}, [], []
+    for path in a.given:
+        name = os.path.basename(path)
+        if name in RESERVED or not re.fullmatch(r"[A-Za-z0-9._-]+", name) or name in [*texts, *others]:
             fail(f"--given {name}: a name the pass already holds, or not a plain file name")
-        with open(os.path.join(folder, name), "wb") as f:
-            f.write(read_plain(given, f"--given {name}"))
-        kind = check.record_kind(name, STEP[a.mode])
-        if kind and kind.endswith(("-find", "-rule")):
-            (finds if kind.endswith("-find") else rules).append(name)
-            kinds.append(kind)
+        if records.record_pass(name) or records.names_a_finder(name):
+            kinds.append(records.record_kind(name, STEP[a.mode]) or name)
+            texts[name] = read_plain(path, f"--given {name}").decode(errors="replace")
         else:
             others.append(name)
-    need = check.NEEDS[a.pass_]
-    if sorted(kinds) != sorted(need):
-        fail(f"a {a.pass_} pass rules on {', '.join(need)}, once each; "
+            put(folder, name, read_plain(path, f"--given {name}"))
+    need = a.row.needs(a.pass_)
+    if sorted(kinds) != need:
+        fail(f"a {a.pass_} pass rules on {', '.join(need) or 'no record'}, once each; "
              f"given the records {', '.join(kinds) or 'none'} and the other files {', '.join(others) or 'none'}")
-    return finds, rules, others
+    for path in a.given:
+        if os.path.basename(path) in texts and (said := records.origin_flag(path, a.author)):
+            fail(f"--given {said}")
+    if a.pass_ == "rule":
+        return [merged(a, work, folder, texts)], [], others
+    for name, text in texts.items():  # the last say's one ruling, and the list beside it
+        path = next(p for p in a.given if os.path.basename(p) == name)
+        lists = merge.paths(path)[0]
+        put(folder, name, text.encode())
+        put(folder, os.path.basename(lists), read_plain(lists, "the ruling's merged list"))
+        flags = []
+        check.merged_ids(path, STEP[a.mode], a.author, a.row, flags)  # else only --check would tell, too late
+        if flags:
+            fail(f"--given {name}: {'; '.join(map(records.clean, flags))}")
+    return [os.path.basename(merge.paths(name)[0]) for name in texts], list(texts), others
+
+
+def put(folder, name, data):
+    with open(os.path.join(folder, name), "wb") as f:
+        f.write(data)
+
+
+def merged(a, work, folder, texts):
+    """The finders' records as one list, in the pass's folder; its map stays outside, in work."""
+    try:
+        text, mapping = merge.build(texts)
+    except merge.Unreadable as e:
+        fail(f"--given {e}: it goes back to its finder, as a retry")
+    list_name, map_name = merge.paths(record_name(a))
+    put(folder, list_name, text.encode())
+    put(work, map_name, (json.dumps(mapping, indent=1) + "\n").encode())
+    return list_name
+
+
+def record_name(a):
+    return f"{STEP[a.mode]}-{a.reviewer}-{a.pass_}" + (f"-retry-{a.retry}" if a.retry else "") + ".md"
 
 
 def tls(work, names):
@@ -275,7 +311,7 @@ def tls_binds(work, names):
 def fable_command(a, work):
     env = {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{PORT}", "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-none",
            "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
-    argv = ["/opt/tool", "-p", "--model", MODEL["fable"], "--effort", a.effort, "--tools", "Read,Grep,Glob",
+    argv = ["/opt/tool", "-p", "--model", lineup.REVIEWERS["fable"].model, "--effort", a.effort, "--tools", "Read,Grep,Glob",
             "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence",
             # Its first event is its own record of what it loaded: tools, MCP servers, skills.
             "--output-format", "stream-json", "--verbose"]
@@ -295,7 +331,7 @@ def astra_command(a, work):
     env["CODEX_HOME"] = "/home/reviewer/.codex"
     # Codex's own sandbox cannot nest inside bubblewrap's, so it is off: bubblewrap is the sandbox.
     argv = ["/opt/tool", "exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check",
-            "-s", "danger-full-access", "-m", MODEL["astra"], "-c", f"model_reasoning_effort={a.effort}",
+            "-s", "danger-full-access", "-m", lineup.REVIEWERS["astra"].model, "-c", f"model_reasoning_effort={a.effort}",
             "-c", f"chatgpt_base_url=https://chatgpt.com:{PORT}/backend-api/", "-C", "/pass",
             # Plain bodies, which the proxy reads to strip the provider's own tools (it refuses others).
             "-c", "features.enable_request_compression=false",
@@ -313,7 +349,7 @@ def gemini_command(a, work):
                 "TERM": "dumb"})
     # No flag that skips or pre-approves a permission. The settings' deny list refuses a write
     # or a command in agy's own permission control, before it runs.
-    argv = ["/opt/tool", "--model", f"gemini-4-neon-{a.effort}", "--disable-slash-commands",
+    argv = ["/opt/tool", "--model", f"{lineup.REVIEWERS['gemini'].model}-{a.effort}", "--disable-slash-commands",
             "--print-timeout", f"{max(60, a.timeout - 60)}s", "-p"]
     return binds, env, leaf, argv
 
@@ -440,19 +476,38 @@ def holds_secret(text):
     return any(re.search(p, text) for p in SECRETS)
 
 
-def side_files(work):
-    """The proxy's log and, for Fable, what it loaded: they go to --out beside the record."""
-    for name in ("proxy.log", "loaded.json"):
-        path = os.path.join(work, name)
-        if os.path.exists(path):
-            with open(path, errors="replace") as f:
-                yield f.read()
+def beside_record(a, work, folder):
+    """What goes to --out beside the record and its request, as (file, its name there): the proxy's log,
+    what Claude loaded and, for a rule pass, the merged list it ruled on and its map."""
+    name = record_name(a)
+    list_name, map_name = merge.paths(name)
+    files = ((os.path.join(work, "proxy.log"), records.beside(name, "proxy.log")),
+             (os.path.join(work, "loaded.json"), records.beside(name, "loaded.json")),
+             (os.path.join(folder, list_name), list_name), (os.path.join(work, map_name), map_name))
+    return [(source, kept) for source, kept in files if os.path.exists(source)]
+
+
+def side_files(a, work, folder):
+    """The text of each of those, for the scan for secrets."""
+    for source, _ in beside_record(a, work, folder):
+        with open(source, errors="replace") as f:
+            yield f.read()
+
+
+def keep(a, work, folder, record, text):
+    """Writes the pass's files to --out."""
+    name = record_name(a)
+    os.makedirs(a.out, exist_ok=True)
+    for path, content in ((name, record), (records.beside(name, "request.md"), text)):
+        with open(os.path.join(a.out, path), "w") as f:
+            f.write(content)
+    for source, kept in beside_record(a, work, folder):
+        shutil.copyfile(source, os.path.join(a.out, kept))
 
 
 def main(argv):
     a = parse(argv)
-    step = STEP[a.mode]
-    name = f"{step}-{a.reviewer}-{a.pass_}" + (f"-retry-{a.retry}" if a.retry else "")
+    name = record_name(a)[:-len(".md")]
     os.makedirs(os.path.expanduser("~/.cache/alien-review"), mode=0o700, exist_ok=True)
     work = tempfile.mkdtemp(prefix=f"{name}-", dir=os.path.expanduser("~/.cache/alien-review"))
     try:
@@ -465,18 +520,11 @@ def main(argv):
             os.close(fd)
         if not record.rstrip().endswith(f"REVIEW COMPLETE {nonce}"):
             fail("the record does not end with its nonce: an incomplete or foreign answer")
-        if any(holds_secret(t) for t in (record, text, *side_files(work))):
+        if any(holds_secret(t) for t in (record, text, *side_files(a, work, folder))):
             # The pass's folder stays, on purpose, for the owner to read; nothing reaches --out.
             print(f"STOP: a record looks like it holds a secret; it is kept out, in {work}", file=sys.stderr)
             return 3
-        os.makedirs(a.out, exist_ok=True)
-        with open(os.path.join(a.out, f"{name}.md"), "w") as f:
-            f.write(record)
-        with open(os.path.join(a.out, f"{name}-request.md"), "w") as f:
-            f.write(text)
-        shutil.copyfile(os.path.join(work, "proxy.log"), os.path.join(a.out, f"{name}-proxy.log"))
-        if os.path.exists(os.path.join(work, "loaded.json")):
-            shutil.copyfile(os.path.join(work, "loaded.json"), os.path.join(a.out, f"{name}-loaded.json"))
+        keep(a, work, folder, record, text)
         shutil.rmtree(work)
         print(os.path.join(a.out, f"{name}.md"))
         return 0

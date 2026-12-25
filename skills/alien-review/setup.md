@@ -1,6 +1,6 @@
 # Setting up the alien review's runner
 
-`scripts/alien-review` runs one pass in a sandbox. `--check` needs only `python3`; a pass needs
+`scripts/alien-review` runs one pass in a sandbox. `--check` and `--merge` need only `python3`; a pass needs
 all of this, and fails (exit 2) where any is missing.
 
 ## The host
@@ -30,11 +30,12 @@ below and adds it to each request.
 | Fable | `~/.local/bin/claude` | `~/.config/claude/oauth-token`, a file holding a Claude Code OAuth token, such as `claude setup-token` prints, mode 600 | `claude-fable-5-2` |
 | Gemini | `~/.local/bin/agy` | `~/.gemini/antigravity-cli/antigravity-oauth-token` | `gemini-4-neon-<effort>` |
 
-Check that your logins can use these models: a CLI that does not know its model fails the pass
-with exit 2. The models and the CLIs' flags are constants at the top of `scripts/alien_review/run.py`; the
-hosts and paths each CLI may reach are the allowlists at the top of `scripts/alien_review/proxy.py`.
-A CLI release that changes its API paths is refused by the proxy until its allowlist says so: the
-pass's `-proxy.log` names what was refused.
+Check that your logins can use these models: a CLI that does not know its model fails the pass with
+exit 2. A change by one maker needs the other two's; one by a person alone needs all three. The
+models, their makers and the lineups are in `scripts/alien_review/lineup.py`, the CLIs' flags in
+`scripts/alien_review/run.py`; the hosts and paths each CLI may reach are the allowlists at the top
+of `scripts/alien_review/proxy.py`. A CLI release that changes its API paths is refused by the proxy
+until its allowlist says so: the pass's `-proxy.log` names what was refused.
 
 The proxy refreshes the ChatGPT and Google logins when they are about to expire, and writes them
 back to those files. Check that this use of each CLI's login fits its maker's terms for you.
