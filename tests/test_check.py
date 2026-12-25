@@ -225,7 +225,8 @@ class CheckTest(unittest.TestCase):
         self.assertFlag(self.records(fable=fable), "A2: under 27 is a caveat, not fixed (24)")
 
     def test_fixed_at_27_and_a_blocker_under_27_are_not_flagged_as_under_27(self):
-        for scores in ("S3 L3 D3 = 27, fixed", "S5 L2 D1 = 10, blocker"):
+        # The last is a blocker classed fixed: it is told it is a blocker, not that it is a caveat.
+        for scores in ("S3 L3 D3 = 27, fixed", "S5 L2 D1 = 10, blocker", "S5 L2 D1 = 10, fixed"):
             flags = self.records(fable=FABLE.replace("S1 L1 D1 = 1, caveat", scores))
             self.assertFalse(any("under 27" in f for f in flags), flags)
 
