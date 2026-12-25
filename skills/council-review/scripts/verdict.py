@@ -79,6 +79,23 @@ def is_light_file(path):
     return os.path.basename(path).lower().startswith("light-")
 
 
+def upheld_cell(scores, path, lineno, item_id):
+    """Validate an upheld item's scores and removal marker, and rate it."""
+    sld = SLD_RE.match(scores)
+    # The marker follows the scores, but not as `removes_only refs=<n>`: its count is missing
+    # or out of form. Say which, before the general refusal below, so the referee who
+    # rewrites the line knows what to change.
+    broken = sld and not sld["marker"] and MARKER.match(scores, sld.end())
+    if broken:
+        how = ("the count is not in form: write `removes_only refs=<n>`, n a whole number, 0 or more"
+               if broken["count"] else "removes_only without refs=<n>")
+        raise VerdictError(f"{path}:{lineno}: UPHELD item {item_id}: {how}")
+    if not sld or EXTRA_SCORE.search(scores[sld.end():]):
+        raise VerdictError(f"{path}:{lineno}: UPHELD item {item_id} missing valid S/L/D scores (1-5)")
+    s, l, d = int(sld.group(1)), int(sld.group(2)), int(sld.group(3))
+    return item_cell(s, l, d)
+
+
 def parse_text(text, path="<input>"):
     """Validate the evidence and score each ground in this file."""
     reviewed = set()
@@ -114,19 +131,7 @@ def parse_text(text, path="<input>"):
         if status != "UPHELD":
             continue
         scores = rest.strip().removeprefix("**")
-        sld = SLD_RE.match(scores)
-        # The marker follows the scores, but not as `removes_only refs=<n>`: its count is missing
-        # or out of form. Say which, before the general refusal below, so the referee who
-        # rewrites the line knows what to change.
-        broken = sld and not sld["marker"] and MARKER.match(scores, sld.end())
-        if broken:
-            how = ("the count is not in form: write `removes_only refs=<n>`, n a whole number, 0 or more"
-                   if broken["count"] else "removes_only without refs=<n>")
-            raise VerdictError(f"{path}:{lineno}: UPHELD item {item_id}: {how}")
-        if not sld or EXTRA_SCORE.search(scores[sld.end():]):
-            raise VerdictError(f"{path}:{lineno}: UPHELD item {item_id} missing valid S/L/D scores (1-5)")
-        s, l, d = int(sld.group(1)), int(sld.group(2)), int(sld.group(3))
-        cell = item_cell(s, l, d)
+        cell = upheld_cell(scores, path, lineno, item_id)
         if cell > cells[ground]:
             cells[ground] = cell
     if not reviewed:

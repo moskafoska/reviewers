@@ -365,9 +365,8 @@ Write <council>/light-ruling.md in the shape of <skill path>/templates/ruling.md
 When a ticket says the branch must not change, apply nothing: list the upheld items in the PR body.
 
 Otherwise apply every cell-`2` upheld item a conflict did not overrule, on the branch, with a test
-for each fix that changes behaviour (cell-`1` caveats are recorded in the PR body, under "Known
-caveats", without rebuild). If applying them would break a constraint, stop and report it as
-`<principles>` says.
+for each fix that changes behaviour. If applying them would break a constraint, stop and report
+it as `<principles>` says.
 
 **Order.** Commit a clean tree and get the repo's checks green **before** running the council on
 that exact commit SHA. On `PASS`, that commit is the reviewed one. On `FIX`, commit the fixes, get
