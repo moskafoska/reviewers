@@ -17,7 +17,8 @@ def fence(text):
 
 
 def write(*, mode, step, pass_, reviewer, author, sha, base, nonce, lists, rule, brief, data, given=()):
-    fields = [("policy", lineup.POLICY), ("author", author), ("mode", mode), ("step", step), ("pass", pass_), ("reviewer", reviewer), ("commit", sha),
+    fields = [("policy", lineup.POLICY), ("author", author), ("mode", mode), ("step", step),
+              ("pass", pass_), ("reviewer", reviewer), ("commit", sha),
               ("base", base), ("nonce", nonce)]
     fields += [("list", n) for n in lists] + [("rule", r) for r in rule] + [("given", g) for g in given]
     for name, value in fields:

@@ -14,7 +14,9 @@ skills' source: people install from it, so what `main` holds is what they run.
   instructions, `briefs/` what each pass is told, `setup.md` what the host needs, and
   `scripts/alien_review/` the runner: `run.py` builds the sandbox and runs one pass, `proxy.py`
   adds the login outside it, `bridge.py` is the sandbox's one way out, `export.py` and
-  `request.py` make what a pass reads, `check.py` holds a set of records to the grammar.
+  `request.py` make what a pass reads, `lineup.py` says who reviews by who wrote the change,
+  `merge.py` hides who found what from the judges, `records.py` reads the records' names and headers,
+  and `check.py` holds a set of records to the grammar.
 - `tests/`: the scripts' tests, standard library only.
 - `.claude-plugin/`: the manifest that makes the repository installable as a Claude Code plugin.
 - `README.md`: for the people who install the skills. `CLAUDE.md` loads this file.

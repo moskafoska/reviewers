@@ -5,8 +5,9 @@ change, and lineup.py then says which reviewer has each pass; any other is refus
 folder of its own: the export of <sha>, the diff from --base, what --given names (the finders'
 records as one list that says nothing of who found what), and its request, written from fixed
 fields. The reviewer runs in bubblewrap with no network, a throwaway home and a dummy token; the
-credential proxy outside adds the real login. Its record, its request and the proxy's log go to --out as <STEP>-<reviewer>-<pass>.md,
-...-request.md and ...-proxy.log. A rule pass also leaves the merged list it ruled on and its map.
+credential proxy outside adds the real login. Its record, its request and the proxy's log go to
+--out as <STEP>-<reviewer>-<pass>.md, ...-request.md and ...-proxy.log. A rule pass also leaves the
+merged list it ruled on and its map.
 
 Exit codes: 0 done; 2 a failure or a timeout, nothing written to --out; 3 the record looks like it
 holds a secret, so it is kept out of --out (and so of the records), in the pass's folder.
