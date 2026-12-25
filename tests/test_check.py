@@ -229,6 +229,7 @@ class CheckTest(unittest.TestCase):
         for scores in ("S3 L3 D3 = 27, fixed", "S5 L2 D1 = 10, blocker", "S5 L2 D1 = 10, fixed"):
             flags = self.records(fable=FABLE.replace("S1 L1 D1 = 1, caveat", scores))
             self.assertFalse(any("under 27" in f for f in flags), flags)
+        self.assertFlag(flags, "A2: S5 L2 is a blocker, not fixed")
 
     def test_a_score_that_is_not_the_product_is_flagged(self):
         fable = FABLE.replace("S1 L1 D1 = 1, caveat", "S1 L1 D2 = 1, caveat")

@@ -124,13 +124,15 @@ def check_scores(r, flags):
     s, l, d, score = r.scores
     if score != s * l * d:
         flags.append(f"{r.ident}: {score} is not {s} x {l} x {d}")
-    if s == 5 and l >= 2 and r.disposition != "blocker":
+    blocker = s == 5 and l >= 2
+    if blocker and r.disposition != "blocker":
         flags.append(f"{r.ident}: S5 L{l} is a blocker, not {r.disposition}")
-    if r.disposition == "blocker" and not (s == 5 and l >= 2):
+    if r.disposition == "blocker" and not blocker:
         flags.append(f"{r.ident}: a blocker needs S5 and L2 or more")
     if r.disposition == "caveat" and score >= 27:
         flags.append(f"{r.ident}: 27 or more is fixed, not a caveat ({score})")
-    if r.disposition == "fixed" and score < 27 and not (s == 5 and l >= 2):
+    # A blocker classed fixed is told above that it is a blocker; it is no caveat.
+    if r.disposition == "fixed" and score < 27 and not blocker:
         flags.append(f"{r.ident}: under 27 is a caveat, not fixed ({score})")
 
 
