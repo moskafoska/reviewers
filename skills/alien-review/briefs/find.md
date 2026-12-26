@@ -58,5 +58,6 @@ Otherwise a **caveat**.
 
 `<X>` is your letter, by the `reviewer:` this request names: `A` for astra, `G` for gemini, `F` for
 fable. Number findings most severe first. Each has its own `### <X><n>. <title>` heading, exactly
-so, with no other heading inside it and no text above the first, and every code fence you open is closed. With no findings, write
-`None.` under `## Findings`. A list that cannot be read whole is sent back.
+so, with no other heading inside it and no text above the first, and every code fence you open is
+closed. With no findings, write `None.` under `## Findings` and nothing else there. A list that
+cannot be read whole is sent back.

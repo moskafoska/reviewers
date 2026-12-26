@@ -303,6 +303,10 @@ class CheckTest(unittest.TestCase):
         req = request("BUILD-5").replace("list: BUILD-5-gemini-rule-findings.md\n", "")
         self.assertFlag(self.records(req=req), "one ruling and its merged list")
 
+    def test_a_last_say_given_a_finders_record_is_flagged(self):
+        req = request("BUILD-5").replace("list: ", "find: BUILD-5-astra-find.md\nlist: ")
+        self.assertFlag(self.records(req=req), "names find: BUILD-5-astra-find.md")
+
     def test_a_retry_named_set_passes(self):
         files = self.files(req=request("BUILD-5", retry="-retry-1"))
         renamed = {n.replace("gemini-rule", "gemini-rule-retry-1").replace("astra-find", "astra-find-retry-2"):

@@ -22,9 +22,9 @@ HEADING = re.compile(r"^ {0,3}(#{1,6})\s")
 DECLARES = re.compile(r"^ {0,3}#{1,6}\W*[A-Za-z][0-9]+(?![A-Za-z0-9])")
 BULLET = re.compile(r"^\s*(?:[-*+]|[0-9]+[.)])\s+\*\*([A-Z][0-9]+)(?![A-Za-z0-9])")
 LISTED = re.compile(r"^### (N[0-9]+)\. ", re.M)
-# The sections of a finder's record, and what stands for a finding where there is none.
+# The sections of a finder's record, and the whole of what one with no finding says under ## Findings.
 SECTION = re.compile(r"^## (?:Findings|Not checked:?)\s*$", re.I)
-NONE = re.compile(r"^\W*(?:none|no (?:\w+ )?findings?)\b", re.I)
+NONE = re.compile(r"(?:[-*+] )?[*_`]*(?:none|no findings)\.?[*_`]*\.?", re.I)
 LETTERS = "".join(r.letter + r.letter.lower() for r in lineup.REVIEWERS.values())
 SOME_ID = re.compile(rf"(?<![A-Za-z0-9])[{LETTERS}][0-9]+(?![A-Za-z0-9])")
 TITLE = "# Alien review: the findings of both finders, merged\n"
@@ -84,11 +84,11 @@ def findings(name, text):
         raise Unreadable("it has no ## Findings")
     if m := SOME_ID.search("\n".join(stray)):
         raise Unreadable(f"it names {m.group(0)} above any finding's heading")
-    said = next((line.strip() for line in stray if line.strip()), None)
+    said = [line.strip() for line in stray if line.strip()]
     if found and said:
-        raise Unreadable(f"text above the first finding's heading, which no judge would see: {said}")
-    if not found and not NONE.match(said or ""):
-        raise Unreadable(f"it has no finding's heading, and does not say `None.` but: {said}")
+        raise Unreadable(f"text above the first finding's heading, which no judge would see: {said[0]}")
+    if not found and not (len(said) == 1 and NONE.fullmatch(said[0])):
+        raise Unreadable(f"it has no finding's heading, and says not only `None.` but: {' '.join(said)[:200] or 'nothing'}")
     if lost := [ident for ident in bullets if ident not in found]:
         raise Unreadable(f"{lost[0]} is a bullet, not a finding's heading, `### {letter}<n>. <title>`")
     return found

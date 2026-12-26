@@ -140,6 +140,8 @@ def request_shape(fields, row, flags):
             flags.append(f"rule: {name} is not a record of this step's {row.referee}-rule")
     if len(fields["rule"]) != 1 or fields["list"] != [records.beside(name, "findings.md") for name in fields["rule"]]:
         flags.append("the request does not name one ruling and its merged list")
+    if fields["find"]:
+        flags.append(f"the last say's request names find: {', '.join(fields['find'])}")
     if said := records.work_flag(fields, None, None):
         flags.append(f"the last say's request: {said}")
     return not flags

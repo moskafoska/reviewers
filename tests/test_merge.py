@@ -86,7 +86,7 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(mapping["records"], NAMES)
         text, mapping = self.build(astra=NONE, gemini=NONE)
         self.assertEqual((merge.listed(text), mapping["ids"]), ([], {}))
-        for none in ("none", "No findings.", "- None: the change does what it says."):
+        for none in ("none", "**None.**", "- None.", "No findings.", "\nNone.\n"):
             self.assertEqual(len(self.build(astra=NONE.replace("None.", none))[1]["ids"]), 1, none)
 
     def test_a_record_that_cannot_all_be_read_is_refused(self):
@@ -105,6 +105,13 @@ class MergeTest(unittest.TestCase):
             (ASTRA.replace("## Not checked\n", "## Not checked\n## Finding A3: late\n"), "Finding A3"),
             (NONE.replace("None.", "**1. It drops a file**\nEvery run."), "It drops a file"),
             (NONE.replace("None.\n", ""), "None."),
+            (NONE.replace("None.", "None.\n\n**1. It drops a file**\nEvery run."), "It drops a file"),
+            (NONE.replace("None.", "None.\n- It drops a file"), "It drops a file"),
+            (NONE.replace("None.", "No blocker findings.\n\n**1. It drops a file**"), "No blocker findings."),
+            (NONE.replace("None.", "No blocker findings."), "No blocker findings."),
+            (NONE.replace("None.", "None of the earlier ones is fixed:"), "None of the earlier"),
+            (NONE.replace("None.", "None. But it drops a file."), "None. But"),
+            (NONE.replace("None.", "None:"), "None:"),
             (ASTRA.replace("## Findings\n", "## Findings\n**1. It drops a file**\n"), "It drops a file"),
             (ASTRA.replace("and AC2\n", "and AC2\n- **A3.** a second finding, as a bullet\n"), "A3"),
             (ASTRA.replace("## Not checked\n", "## Not checked\n- **A3.** a finding here\n"), "A3"),
@@ -139,6 +146,12 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(len(mapping["ids"]), 4)
         self.assertIn("Late", text)
         self.assertNotIn("was not run", text)
+
+    def test_a_list_made_from_a_record_with_a_finding_under_none_does_not_hold(self):
+        text, mapping = self.build(gemini=NONE)
+        bad = NONE.replace("None.", "None.\n**1. It drops a file**")
+        with self.assertRaises(merge.Unreadable):
+            merge.differs(dict(zip(NAMES, (ASTRA, bad))), text, mapping)
 
     def test_a_list_and_its_map_hold_against_their_records_and_an_altered_one_does_not(self):
         records = dict(zip(NAMES, (ASTRA, GEMINI)))
