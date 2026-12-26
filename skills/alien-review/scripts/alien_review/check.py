@@ -117,7 +117,7 @@ def inspect(last_say, author, row):
         return [records.clean(f) for f in flags], None, None
     ruling = os.path.join(folder, fields["rule"][0])
     found = merged_ids(ruling, fields["step"], author, row, flags)
-    final = referee_rulings(ruling, author, flags)
+    final = referee_rulings(ruling, author, fields, flags)
     by_referee = {k: (v.disposition, v.solution) for k, v in final.items()}
     say = records.read(last_say).splitlines()
     verdict_at = next((i for i, line in enumerate(say) if line.strip() == "## Verdict"), None)
@@ -140,11 +140,16 @@ def request_shape(fields, row, flags):
             flags.append(f"rule: {name} is not a record of this step's {row.referee}-rule")
     if len(fields["rule"]) != 1 or fields["list"] != [records.beside(name, "findings.md") for name in fields["rule"]]:
         flags.append("the request does not name one ruling and its merged list")
+    if fields["find"]:
+        flags.append(f"the last say's request names find: {', '.join(fields['find'])}")
+    if said := records.work_flag(fields, None, None):
+        flags.append(f"the last say's request: {said}")
     return not flags
 
 
 def merged_ids(ruling, step, author, row, flags):
-    """The ids of the merged list, held to its map and to the finders' records that the map names."""
+    """The ids of the merged list, held to its map and to the finders' records that the map names, which
+    are of the ruling's own commit and base."""
     list_path, map_path = merge.paths(ruling)
     folder = os.path.dirname(ruling)
     try:
@@ -154,7 +159,8 @@ def merged_ids(ruling, step, author, row, flags):
         if sorted(map(str, kinds)) != row.needs("rule"):
             flags.append(f"the merged list's map does not name this step's {' and '.join(row.needs('rule'))}")
         else:
-            flags += [f for name in names if (f := records.origin_flag(os.path.join(folder, name), author))]
+            work = records.work(ruling)
+            flags += [f for name in names if (f := records.origin_flag(os.path.join(folder, name), author, *work))]
             said = merge.differs({name: records.read(os.path.join(folder, name)) for name in names}, text, mapping)
             if said:
                 flags.append(f"the merged list: {said}")
@@ -168,7 +174,9 @@ def merged_ids(ruling, step, author, row, flags):
     return []
 
 
-def referee_rulings(ruling, author, flags):
+def referee_rulings(ruling, author, fields, flags):
+    """The referee's rulings, held to the last say's base and, but for an amended plan, its commit."""
+    commit = fields["commit"] if fields["step"] == "BUILD-5" else None
     final = {}
     try:
         for r in rulings(records.read(ruling).splitlines(), flags, os.path.basename(ruling), skip_notes=True):
@@ -176,7 +184,7 @@ def referee_rulings(ruling, author, flags):
     except OSError:
         flags.append(f"the referee's record the request names is missing: {os.path.basename(ruling)}")
     else:
-        if said := records.origin_flag(ruling, author):
+        if said := records.origin_flag(ruling, author, commit, fields["base"]):
             flags.append(said)
     return final
 
@@ -247,7 +255,7 @@ def standing(step, r, ruled):
         return False
     if step == "BUILD-5":
         return True
-    # At PLAN-2 the coordinator applied the referee's solutions before the last say read the head.
+    # At PLAN-2 the plan's author applied the referee's solutions before the last say read the head.
     applied = ruled and ruled[0] in ("blocker", "fixed") and ruled[1] == "solution"
     return not (applied and not r.solution_rejected)
 

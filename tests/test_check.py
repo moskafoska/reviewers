@@ -18,6 +18,7 @@ sys.path.insert(0, SCRIPTS)
 from alien_review import check, lineup, merge  # noqa: E402
 
 HEAD = "0123456789abcdef0123456789abcdef01234567"
+BASE = "b" * 40
 
 ASTRA = """\
 # Alien review: PR #1 @ 0123456, {step}, finder: Astra
@@ -79,7 +80,8 @@ head {head}
 
 def request(step, pass_="last", reviewer="astra", referee="gemini", author="anthropic", commit=HEAD, retry=""):
     rule = f"{step}-{referee}-rule{retry}"
-    names = f"list: {rule}-findings.md\nrule: {rule}.md\n" if pass_ == "last" else ""
+    names = "" if pass_ == "find" else f"list: {rule}-findings.md\n"
+    names += f"rule: {rule}.md\n" if pass_ == "last" else ""
     return f"""\
 <!-- alien-review
 policy: {lineup.POLICY}
@@ -89,6 +91,7 @@ step: {step}
 pass: {pass_}
 reviewer: {reviewer}
 commit: {commit}
+base: {BASE}
 {names}-->
 # Alien review
 """
@@ -112,7 +115,7 @@ class CheckTest(unittest.TestCase):
         files = {**texts, f"{rule}.md": ruling.format(step=step),
                  f"{rule}-findings.md": merge.render(found, list(found)),
                  f"{rule}-map.json": json.dumps({"records": sorted(texts), "ids": ids}),
-                 f"{rule}-request.md": request(step, "rule", row.referee, author=author),
+                 f"{rule}-request.md": request(step, "rule", row.referee, row.referee, author),
                  f"{say}.md": last_say if last_say is not None else last("GOTO BUILD-1"),
                  f"{say}-request.md": req or request(step, "last", row.last, row.referee, author)}
         for name in row.finders:
@@ -300,10 +303,17 @@ class CheckTest(unittest.TestCase):
         req = request("BUILD-5").replace("list: BUILD-5-gemini-rule-findings.md\n", "")
         self.assertFlag(self.records(req=req), "one ruling and its merged list")
 
+    def test_a_last_say_given_a_finders_record_is_flagged(self):
+        req = request("BUILD-5").replace("list: ", "find: BUILD-5-astra-find.md\nlist: ")
+        self.assertFlag(self.records(req=req), "names find: BUILD-5-astra-find.md")
+
     def test_a_retry_named_set_passes(self):
         files = self.files(req=request("BUILD-5", retry="-retry-1"))
         renamed = {n.replace("gemini-rule", "gemini-rule-retry-1").replace("astra-find", "astra-find-retry-2"):
                    t.replace("astra-find.md", "astra-find-retry-2.md") for n, t in files.items()}
+        ruled = "BUILD-5-gemini-rule-retry-1-request.md"
+        self.assertFlag(self.flags(renamed), "its request names the lists BUILD-5-gemini-rule-findings.md")
+        renamed[ruled] = renamed[ruled].replace("rule-findings", "rule-retry-1-findings")
         self.assertEqual(self.flags(renamed), [])
 
     # The lineup.
@@ -332,6 +342,32 @@ class CheckTest(unittest.TestCase):
             self.assertFlag(self.flags(files), f"{name}.md: its author is google")
             files[f"{name}-request.md"] = text.replace("step: BUILD-5", "step: PLAN-2")
             self.assertFlag(self.flags(files), f"{name}.md: its request is PLAN-2")
+
+    def test_a_record_of_another_commit_or_base_or_of_none_is_flagged(self):
+        for name in ("BUILD-5-astra-find", "BUILD-5-gemini-find", "BUILD-5-gemini-rule"):
+            for field, value in (("commit", HEAD), ("base", BASE)):
+                files = self.files()
+                text = files[f"{name}-request.md"]
+                files[f"{name}-request.md"] = text.replace(f"{field}: {value}", f"{field}: {'c' * 40}")
+                self.assertFlag(self.flags(files), f"its {field} is ")
+                files[f"{name}-request.md"] = text.replace(f"{field}: {value}\n", "")
+                self.assertFlag(self.flags(files), f"{name}.md: it names no {field}")
+        self.assertFlag(self.records(req=request("BUILD-5").replace(f"base: {BASE}\n", "")), "names no base")
+
+    def test_a_plans_last_say_reads_the_amended_commit_on_the_same_base(self):
+        amended = "c" * 40
+        req, say = request("PLAN-2", commit=amended), last("GOTO PLAN-3", head=amended)
+        self.assertEqual(self.records("PLAN-2", req=req, last_say=say), [])
+        self.assertFlag(self.records("PLAN-2", req=req.replace(BASE, "d" * 40), last_say=say), "its base is")
+
+    def test_a_ruling_on_anything_but_its_merged_list_is_flagged(self):
+        name, own = "BUILD-5-gemini-rule-request.md", "list: BUILD-5-gemini-rule-findings.md\n"
+        for other, said in (("", "names the lists none"), (own.replace("rule", "rule-retry-1"), "names the lists"),
+                            (own + "find: BUILD-5-astra-find.md\n", "names find: BUILD-5-astra-find.md"),
+                            (own + "rule: BUILD-5-gemini-rule.md\n", "names rule: BUILD-5-gemini-rule.md")):
+            files = self.files()
+            files[name] = files[name].replace(own, other)
+            self.assertFlag(self.flags(files), said)
 
     def test_a_record_with_no_policy_is_history_only_and_another_policy_is_flagged(self):
         flags = self.records(req=request("BUILD-5").replace(f"policy: {lineup.POLICY}\n", ""))

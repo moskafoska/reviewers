@@ -22,6 +22,9 @@ HEADING = re.compile(r"^ {0,3}(#{1,6})\s")
 DECLARES = re.compile(r"^ {0,3}#{1,6}\W*[A-Za-z][0-9]+(?![A-Za-z0-9])")
 BULLET = re.compile(r"^\s*(?:[-*+]|[0-9]+[.)])\s+\*\*([A-Z][0-9]+)(?![A-Za-z0-9])")
 LISTED = re.compile(r"^### (N[0-9]+)\. ", re.M)
+# The sections of a finder's record, and the whole of what one with no finding says under ## Findings.
+SECTION = re.compile(r"^## (?:Findings|Not checked:?)\s*$", re.I)
+NONE = re.compile(r"(?:[-*+] )?[*_`]*(?:none|no findings)\.?[*_`]*\.?", re.I)
 LETTERS = "".join(r.letter + r.letter.lower() for r in lineup.REVIEWERS.values())
 SOME_ID = re.compile(rf"(?<![A-Za-z0-9])[{LETTERS}][0-9]+(?![A-Za-z0-9])")
 TITLE = "# Alien review: the findings of both finders, merged\n"
@@ -59,10 +62,14 @@ def findings(name, text):
         declares = plain and DECLARES.match(line)
         if plain and (m := BULLET.match(line)) and m.group(1)[0] == letter:
             bullets.append(m.group(1))
-        if not declares and (level in (1, 2) or plain and line.startswith("REVIEW COMPLETE ")):
+        title = line.startswith("# Alien review: ") and not seen  # which may name any id: the work's own
+        named = declares or level and SOME_ID.search(line) and not title
+        if level in (1, 2) and not named or plain and line.startswith("REVIEW COMPLETE "):
+            if level and (inside or block) and not SECTION.match(line):
+                raise Unreadable(f"a heading that would cut the findings short: {line.strip()}")
             block, inside = None, line.strip() == "## Findings"
             seen = seen or inside
-        elif declares or level > 2 and SOME_ID.search(line) or level == 3 and inside:
+        elif named or level == 3 and inside:
             m = FINDING.match(line)
             if not m or m.group(1)[0] != letter:
                 raise Unreadable(f"not a finding's heading, `### {letter}<n>. <title>`: {line.strip()}")
@@ -77,6 +84,11 @@ def findings(name, text):
         raise Unreadable("it has no ## Findings")
     if m := SOME_ID.search("\n".join(stray)):
         raise Unreadable(f"it names {m.group(0)} above any finding's heading")
+    said = [line.strip() for line in stray if line.strip()]
+    if found and said:
+        raise Unreadable(f"text above the first finding's heading, which no judge would see: {said[0]}")
+    if not found and not (len(said) == 1 and NONE.fullmatch(said[0])):
+        raise Unreadable(f"it has no finding's heading, and says not only `None.` but: {' '.join(said)[:200] or 'nothing'}")
     if lost := [ident for ident in bullets if ident not in found]:
         raise Unreadable(f"{lost[0]} is a bullet, not a finding's heading, `### {letter}<n>. <title>`")
     return found
@@ -94,11 +106,12 @@ def read_all(texts):
 
 
 def rewrite(lines, new):
-    """A finding's text with its record's ids replaced. An id inside a path is evidence, and stays."""
+    """A finding's text with its record's ids replaced. An id in a path or a code fence is evidence, and stays."""
     ident = rf"(?:{'|'.join(sorted(new, key=len, reverse=True))})"
     mention = re.compile(rf"(?<![A-Za-z0-9_/.]){ident}(?:/{ident})*(?![A-Za-z0-9_/]|\.[A-Za-z0-9])")
-    text = "\n".join(lines).rstrip()
-    return mention.sub(lambda m: "/".join(new[i] for i in m.group(0).split("/")), text)
+    def renamed(m):
+        return "/".join(new[i] for i in m.group(0).split("/"))
+    return "\n".join(mention.sub(renamed, line) if plain else line for line, plain in unfenced(lines)).rstrip()
 
 
 def render(found, order):
@@ -157,8 +170,9 @@ def main(argv):
         step = first.group(1) if first else None
         if sorted(str(records.record_kind(n, step)) for n in names) != row.needs("rule"):
             raise Unreadable(f"the finders are {' and '.join(row.finders)} when {author} wrote the change")
+        work = records.work(a.find[0])
         for path in a.find:
-            if said := records.origin_flag(path, author):
+            if said := records.origin_flag(path, author, *work):
                 raise Unreadable(said)
         text, mapping = build({n: records.read(path) for n, path in zip(names, a.find)})
         ruling = f"{step}-{row.referee}-rule" + (f"-retry-{a.retry}" if a.retry else "") + ".md"

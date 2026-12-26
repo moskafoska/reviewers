@@ -87,15 +87,51 @@ def policy_flag(fields, author):
     return None
 
 
-def origin_flag(path, author):
-    """Why a record does not belong to this author's review, by the request beside it; else None."""
+def work(record):
+    """The commit and the base a record's request names; None for one it does not name."""
+    try:
+        fields = request_fields(record)
+    except OSError:
+        return None, None
+    return fields.get("commit"), fields.get("base")
+
+
+def origin_flag(path, author, commit, base):
+    """Why a record does not belong to this author's review of this commit and base, by the request
+    beside it; else None. A commit or base given as None is not compared, but the request names one."""
     name = os.path.basename(path)
     try:
         fields = request_fields(path)
     except OSError:
         return f"{name}: its request is missing, so its author is unknown"
-    said = policy_flag(fields, author)
-    if said is None:
-        named = f"{fields.get('step')}-{fields.get('reviewer')}-{fields.get('pass')}"
-        said = None if re.sub(r"(-retry-[0-9]+)?\.md$", "", name) == named else f"its request is {named}'s"
-    return f"{name}: {said}" if said else None
+    said = policy_flag(fields, author) or name_flag(name, fields) or work_flag(fields, commit, base) \
+        or inputs_flag(name, fields)
+    return clean(f"{name}: {said}") if said else None
+
+
+def name_flag(name, fields):
+    named = f"{fields.get('step')}-{fields.get('reviewer')}-{fields.get('pass')}"
+    return None if re.sub(r"(-retry-[0-9]+)?\.md$", "", name) == named else f"its request is {named}'s"
+
+
+def work_flag(fields, commit, base):
+    """Why a request is not for this commit and base."""
+    for field, want in (("commit", commit), ("base", base)):
+        if field not in fields:
+            return f"it names no {field}"
+        if want is not None and fields[field] != want:
+            return f"its {field} is {fields[field]}, not {want}"
+    return None
+
+
+def inputs_flag(name, fields):
+    """Why a find or a rule pass was not given what it judges: the referee its one merged list, a finder none."""
+    if record_pass(name) == "last":
+        return None
+    for field in ("find", "rule"):
+        if fields[field]:
+            return f"its request names {field}: {', '.join(fields[field])}, which that pass is not given"
+    want = [beside(name, "findings.md")] if record_pass(name) == "rule" else []
+    if fields["list"] != want:
+        return f"its request names the lists {', '.join(fields['list']) or 'none'}, not {', '.join(want) or 'none'}"
+    return None

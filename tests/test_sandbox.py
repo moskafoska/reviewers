@@ -175,32 +175,35 @@ class SandboxTest(unittest.TestCase):
                 "--author", author]
         if not any(e == "--given" for e in extra):
             needs = lineup.lineup([author])[1].needs(pass_)
-            args += [a for kind in needs for a in ("--given", self.record(f"BUILD-5-{kind}.md", author))]
+            given = tempfile.mkdtemp(dir=self.root)  # its own, as two reviews may run at once
+            args += [a for kind in needs for a in ("--given", self.record(f"BUILD-5-{kind}.md", author, given))]
         if timeout:
             args += ["--timeout", str(timeout)]
         args += list(extra)
         proc = subprocess.run(args, env=env, capture_output=True, text=True, timeout=300)
         return proc, out
 
-    def record(self, name, author="human"):
+    def record(self, name, author="human", folder=None):
         """A record an earlier pass wrote, for a pass that needs it, with what lies beside it."""
+        folder = folder or self.root
         files = {name: "# a record\n"}
         if m := records.RECORD.fullmatch(name):
             step, reviewer, pass_ = m.group(1, 2, 3)
             files[records.beside(name, "request.md")] = (
                 f"<!-- alien-review\npolicy: {lineup.POLICY}\nauthor: {author}\nstep: {step}\npass: {pass_}\n"
-                f"reviewer: {reviewer}\n-->\n")
+                f"reviewer: {reviewer}\ncommit: {self.sha}\nbase: {self.base}\n"
+                + (f"list: {records.beside(name, 'findings.md')}\n" if pass_ == "rule" else "") + "-->\n")
             if pass_ == "find":
                 files[name] = f"## Findings\n### {lineup.REVIEWERS[reviewer].letter}1. A finding\n- Fix: x\n"
             elif pass_ == "rule":
-                finds = [self.record(f"{step}-{kind}.md", author) for kind in lineup.LINEUPS[author].needs("rule")]
+                finds = [self.record(f"{step}-{kind}.md", author, folder) for kind in lineup.LINEUPS[author].needs("rule")]
                 text, mapping = merge.build({os.path.basename(f): records.read(f) for f in finds})
                 files[records.beside(name, "findings.md")] = text
                 files[records.beside(name, "map.json")] = json.dumps(mapping)
         for file, text in files.items():
-            with open(os.path.join(self.root, file), "w") as f:
+            with open(os.path.join(folder, file), "w") as f:
                 f.write(text)
-        return os.path.join(self.root, name)
+        return os.path.join(folder, name)
 
     def probe(self, out, name):
         with open(os.path.join(out, name)) as f:
