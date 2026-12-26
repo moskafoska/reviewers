@@ -18,6 +18,8 @@ skills' source: people install from it, so what `main` holds is what they run.
   `merge.py` hides who found what from the judges, `records.py` reads the records' names and headers,
   and `check.py` holds a set of records to the grammar.
 - `tests/`: the scripts' tests, standard library only.
+- `evals/`: the scoring model under trial, and `run.py`, which has each maker's model score invented
+  problems and read code samples. Run by hand; it calls models. No skill uses it.
 - `.claude-plugin/`: the manifest that makes the repository installable as a Claude Code plugin.
 - `README.md`: for the people who install the skills. `CLAUDE.md` loads this file.
 
